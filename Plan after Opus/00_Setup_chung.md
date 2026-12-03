@@ -240,7 +240,7 @@ không sửa src/split_units.py; chỗ nào SPEC không nói thì dừng lại v
 
 ## 7. Checklist bắt đầu
 
-- [ ] Tạo repo `c2u-rag` (private), mời người cùng làm, commit code hiện có và 8 file tài liệu vào `docs/`.
+- [x] Tạo repo `c2u-rag` (private), mời người cùng làm, commit code hiện có và 8 file tài liệu vào `docs/`.
 - [ ] Tải `data/` → Kaggle Dataset `c2u-data`; `processed_splits/` + `manifests/` → `c2u-splits`. Chia sẻ cho tài khoản B.
 - [ ] Cả hai tài khoản: xác minh điện thoại, tạo 2 Secrets, chấp nhận giấy phép Llama 3.1 trên HF.
 - [ ] Duyệt ĐX-32 (ngưỡng từ chối của kẻ tấn công) **trước** khi chạy NB0.
