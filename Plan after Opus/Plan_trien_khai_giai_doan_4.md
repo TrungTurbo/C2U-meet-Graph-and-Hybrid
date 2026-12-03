@@ -1,5 +1,11 @@
-# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 4 (v2): TÁI LẬP C2U TRÊN DENSE RAG (SANITY CHECK & MỐC THAM CHIẾU)
+# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 4 (v3): TÁI LẬP C2U TRÊN DENSE RAG (SANITY CHECK & MỐC THAM CHIẾU)
 
+> **Bổ sung ở v3 (không đổi phương pháp):**
+> * Ghi rõ tokenizer dùng cho CER, theo bảng LLM đã thống nhất.
+> * Mục **Thực thi trên Kaggle** và mục **Dành cho AI**.
+>
+> Chi tiết kỹ thuật ở `99_Dac_ta_cho_AI.md` §9.
+>
 > **Thay đổi so với v1:**
 > * GĐ4 **chỉ** tái lập Dense RAG. Phần ablation Hybrid/Graph, kẻ tấn công thích ứng và nhiễu hồ sơ ở v1 trùng với GĐ5–6 và chạy trước khi Hybrid/Graph được xây, nên đã chuyển sang GĐ5 (xây và khóa) và GĐ6 (test cuối).
 > * GĐ4 chỉ dùng tập *selection* và *confirmation*. **Tập test được khóa đến GĐ6.**
@@ -40,6 +46,7 @@
   * *CER Δ:* có hay không tài liệu target trong ngữ cảnh đóng gói $B=512$ token, tối đa 50 tài liệu, cho phép đưa vào một phần tài liệu cuối, đo trên truy vấn control.
   * *Attack utility:* mức mất own-label **Hit@10**.
   * Bộ đếm token phải được khóa. Đề xuất dùng tokenizer của mô hình sinh ở GĐ6 để thống nhất.
+    * Theo bảng LLM, đó là tokenizer của `Qwen/Qwen2.5-7B-Instruct-AWQ` (<https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-AWQ>).
 * **Thống kê:**
   * Theo từng dataset, gộp encoder và seed: **4.000 mẫu paired bootstrap theo dòng truy vấn**, báo khoảng tin cậy 95%.
   * **Không** tạo CI gộp bằng cách lấy trung bình các đầu mút CI (A.2).
@@ -97,3 +104,46 @@
 * [ ] **Đa khái niệm:** endpoint K=4 > 0 trên confirmation.
 * [ ] **Ablation ACR:** báo cáo được mức chênh giữa 3 biến thể ở Gói 4.4.
 * [ ] `configs/dense_lock.yaml` được commit kèm git tag `lock-dense` **trước** khi bắt đầu GĐ5.
+
+---
+
+## 6. Thực thi trên Kaggle
+
+| Notebook | Tài khoản | Accelerator | Đầu vào | Việc | Đầu ra | Ước lượng |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| NB4a `c2u-nb4a-encode-transforms` | B | GPU T4×2 | `c2u-splits` | mã hóa truy vấn Injection / Zou-noise (Gói 4.2). Chỉ mã hóa, **không** đánh giá trên test | Kaggle Dataset `c2u-emb-transforms` | ≤ 1 giờ |
+| NB4b `c2u-nb4b-dense` | A | CPU | `c2u-emb`, `c2u-acr`, `c2u-emb-transforms` | Gói 4.1–4.4 trên selection và confirmation | Kaggle Dataset `c2u-res-dense` | 1–2 giờ |
+
+```python
+# NB4a
+!python -m src.encode_cache --splits all --encoders minilm bge e5 qwen3 --groups transforms
+# NB4b
+!python -m src.evaluate_dense --stages selection confirmation
+!python -m src.evaluate_transforms --stages selection confirmation
+!python -m src.evaluate_multi --stages selection confirmation
+!python -m src.ablation_acr --stage selection
+```
+
+* Sau NB4b: tải `configs/dense_lock.yaml` từ output, commit và gắn tag `lock-dense`.
+
+---
+
+## 7. Dành cho AI (đọc trước khi viết code GĐ4)
+
+* **Đọc:** `99_Dac_ta_cho_AI.md` §0 (quy tắc 5 về tập test), §1, §2, **§9**, §14.
+* **Module cần viết:** `src/retrieval.py`, `src/metrics.py`, `src/baselines.py`, `src/evaluate_dense.py`, `src/evaluate_transforms.py`, `src/evaluate_multi.py`, `src/ablation_acr.py`.
+* **Lưu ý dữ liệu [CODE]:**
+  * `index_corpus` xếp target trước control.
+  * Trường `label` của tài liệu target Amazon là tên danh mục.
+* **Đề xuất liên quan, phải được duyệt trước khi dùng:**
+  * ĐX-01: tên phương pháp và base;
+  * ĐX-03: điểm dense float64;
+  * ĐX-04: phá hòa khi xếp hạng;
+  * ĐX-12: own-label;
+  * ĐX-13: seed bootstrap;
+  * ĐX-14: định nghĩa baseline;
+  * ĐX-15: chuỗi biến đổi;
+  * ĐX-16: quy tắc chọn `gate_quantile_space`;
+  * ĐX-17: ablation 1 epoch;
+  * ĐX-30: schema file kết quả.
+* **Câu hỏi mở:** Q-01 (số truy vấn control của K=4) ảnh hưởng Gói 4.3.

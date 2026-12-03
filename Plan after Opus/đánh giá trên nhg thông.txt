@@ -1,3 +1,0 @@
-đánh giá trên nhg thông số j, taij sao cần thông số đó, công thức ntn, làm sao để thực nghiệm đc nó vs hybrid và graph, code thực nghiệm ntn, có kèm đầu vào không, cần có nhg gì để xem vào cho code thực nghiệm
-
-tạo 1 bộ truy vấn cho dữ liệu đầu vào

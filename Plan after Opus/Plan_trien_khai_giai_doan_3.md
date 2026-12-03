@@ -1,5 +1,9 @@
-# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 3 (v2): TOÁN TỬ HIỆU CHỈNH TRUY VẤN TRỰC TUYẾN C2U
+# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 3 (v3): TOÁN TỬ HIỆU CHỈNH TRUY VẤN TRỰC TUYẾN C2U
 
+> **Bổ sung ở v3 (không đổi phương pháp):**
+> * Mục **Thực thi** và mục **Dành cho AI**.
+> * Mã giả của toàn bộ gói này ở `99_Dac_ta_cho_AI.md` §8. Mã giả đã được chạy thử: góc thực tế tối đa 0,19999998 rad; lệch so với dạng đóng cỡ $3\cdot10^{-8}$.
+>
 > **Thay đổi so với v1:**
 > * Bổ sung nhánh phần dư nhỏ bị thiếu (append $r = p/\|p\|$ với hệ số 0) và quy tắc *fail-closed*.
 > * Mô tả chính xác `G0 fallback`, cố định $\epsilon_{\text{plane}}$, quy tắc ép kiểu FP32 khi trừ.
@@ -130,3 +134,24 @@ Gói này được chuyển từ GĐ1. Chạy trên `tofu_seed1_minilm` ($N=768$
 * [ ] `C2UProfile.gate_fn` và `C2UEditResult` xuất đủ các trường ở Gói 3.4, có unit test riêng.
 * [ ] Avg-Direction hoạt động, cho kết quả khác Compose trên ArXiv K=4.
 * [ ] Đóng gói `src/` và `processed_splits/` để lên Kaggle.
+
+---
+
+## 4. Thực thi
+
+* GĐ3 chạy **trên máy local** (CPU). Không cần notebook Kaggle riêng; code GĐ3 được dùng lại trong NB4b và NB5c.
+* Dữ liệu cho dry-run: tải về máy `cache_embeddings/tofu_seed1_minilm.pt`, `arxiv_seed1_minilm.pt` và checkpoint ACR tương ứng từ Kaggle Datasets `c2u-emb`, `c2u-acr`.
+* "Đóng gói lên Kaggle" = push code lên repo và gắn tag. Dữ liệu đã nằm sẵn trên Kaggle Datasets.
+
+---
+
+## 5. Dành cho AI (đọc trước khi viết code GĐ3)
+
+* **Đọc:** `99_Dac_ta_cho_AI.md` §0, §2.1, §2.6, §3 (khối `c2u`), §7.5, **§8**, §15.1.
+* **Module cần viết:** `src/c2u_core.py`, `tests/test_dry_run.py`.
+* **Bất biến [PLAN]:**
+  * gate-off trả bản sao nguyên bit (float32);
+  * phép trừ $w'_q - [w_q;0]$ làm ở FP32;
+  * bisection giữ cận dưới khả thi;
+  * toán tử không đọc nhãn.
+* **Đề xuất liên quan:** ĐX-05 (cách nội suy phân vị; ngưỡng suy biến). Phải được duyệt trước khi dùng.

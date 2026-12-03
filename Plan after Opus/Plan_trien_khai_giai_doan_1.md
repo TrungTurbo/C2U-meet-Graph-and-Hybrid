@@ -1,5 +1,12 @@
-# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 1 (v2): CHUẨN HÓA DỮ LIỆU, CHIA ĐƠN VỊ KHÔNG RÒ RỈ & MÃ HÓA ĐÓNG BĂNG
+# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 1 (v3): CHUẨN HÓA DỮ LIỆU, CHIA ĐƠN VỊ KHÔNG RÒ RỈ & MÃ HÓA ĐÓNG BĂNG
 
+> **Bổ sung ở v3 (không đổi phương pháp):**
+> * Link nguồn của dữ liệu và encoder.
+> * Mô tả file dữ liệu thực tế.
+> * Mục **Thực thi trên Kaggle** và mục **Dành cho AI**.
+>
+> Chi tiết kỹ thuật ở `99_Dac_ta_cho_AI.md`; phần dữ liệu ở đó mô tả đúng `src/split_units.py` hiện có.
+>
 > **Thay đổi so với v1:** thêm tập *selection* (val) và *confirmation* theo đúng giao thức bài báo, thêm `calibration_labeled` cho các baseline cần nhãn, thêm quy ước prompt cho encoder, mở rộng `assert` chống rò rỉ sang `index_corpus`, thêm luồng dữ liệu đa khái niệm ArXiv K=4. Phần kiểm thử khô toán học được chuyển sang **Gói 3.5** vì nó cần code của GĐ2–GĐ3. Chi tiết xem `00_Tong_hop_thay_doi.md`.
 
 ## 1. Mục tiêu & Phạm vi Giai đoạn 1
@@ -8,9 +15,17 @@
 * **Môi trường thực thi:** Máy Local (Linux, Fish shell, CPU), thư mục `~/Documents/Project001`.
 * **Phạm vi dữ liệu (4 bộ):**
   * `tofu_retrieval.jsonl` (TOFU)
+    * Nguồn: <https://huggingface.co/datasets/locuslab/TOFU>, subset `full`, 4.000 dòng.
+    * Trường: `query` = câu hỏi, `document` = câu trả lời.
   * `amazon_test_retrieval.jsonl` (Amazon)
+    * Nguồn: <https://huggingface.co/datasets/fancyzhx/amazon_polarity>, split `test`, 400.000 dòng.
+    * Trường: `query` = title, `document` = content, `sentiment` = 0/1.
   * `mnli_retrieval.jsonl` (MNLI)
+    * Nguồn: <https://huggingface.co/datasets/nyu-mll/multi_nli>, split `validation_matched`, 9.815 dòng.
+    * Trường: `query` = hypothesis, `document` = premise, `target_genre` = genre của dòng, `control_label` = 0/1/2.
   * `arxiv-metadata-oai-snapshot.json` (ArXiv, đọc *streaming* từng dòng)
+    * Nguồn: <https://www.kaggle.com/datasets/Cornell-University/arxiv>.
+    * Kaggle cập nhật file hàng tuần, nên hai người phải dùng **cùng một bản** với bản đã dùng để chia split.
   * *Loại bỏ IMDB:* bài báo tự gắn nhãn *duplicate-template diagnostic* cho bộ này vì mỗi vai trò truy vấn chỉ có một mẫu câu duy nhất (Mục B.3).
 * **Thiết kế thực nghiệm tổng thể:**
   * **4 dataset × 3 seed = 12 thư mục split.** Một split dùng chung cho cả 4 encoder.
@@ -22,6 +37,8 @@
 ## 2. Chi tiết các Gói công việc
 
 ### Gói 1.1: Thiết lập môi trường & Cấu trúc thư mục chuẩn
+
+*(Hướng dẫn setup đầy đủ cho local và Kaggle, gồm repo, Secrets và ô khởi động notebook: `00_Setup_chung.md` §4.)*
 
 1. Kích hoạt môi trường:
 
@@ -109,6 +126,7 @@
   * Control: 1.200 truy vấn mỗi split.
   * Index: 25 tài liệu target mỗi khái niệm + 300 control.
   * Tổng cộng cần khoảng 845 dòng mỗi khái niệm và 4.800 dòng control.
+* ⚠ **Hiện trạng code:** `split_units.py` đang dùng 300 / 300 / 600 truy vấn control cho selection / confirmation / test, khác con số 1.200 ở trên. Chưa sửa bên nào; hai người cần chọn (SPEC §17, Q-01).
 * Nếu không đủ dung lượng thì **báo thiếu (capacity-deficient)**, tuyệt đối không bù từ rổ khác (A.1: *"blocked capacity rows are not zero-filled or replenished"*).
 
 #### 1.2.4. Tiêu chí nghiệm thu (bắt buộc, `assert` cuối script)
@@ -128,6 +146,11 @@
 ### Gói 1.3: Mã hóa văn bản đóng băng (`src/encode_cache.py`)
 
 1. **4 encoder, ghim revision** (A.1: *"each pinned to a specific revision"*). Hash revision ghi vào `manifests/encoders.json`.
+   * `all-MiniLM-L6-v2`: <https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2>
+   * `bge-base-en-v1.5`: <https://huggingface.co/BAAI/bge-base-en-v1.5>
+   * `e5-base-v2`: <https://huggingface.co/intfloat/e5-base-v2>
+   * `Qwen3-Embedding-0.6B`: <https://huggingface.co/Qwen/Qwen3-Embedding-0.6B>
+     * Cần `transformers ≥ 4.51` và `sentence-transformers ≥ 2.7`.
 2. **Quy ước prompt.** Bài báo không công bố, nên dự án theo *model card* và dùng nhất quán:
 
    | Encoder | Truy vấn | Tài liệu |
@@ -162,3 +185,38 @@
 1. Có 12 thư mục split đơn khái niệm (cộng thêm `arxiv_multi_seed{1,2,3}`), tất cả đã vượt kiểm tra rời rạc, kèm manifest.
 2. Sinh thành công `cache_embeddings/tofu_seed1_minilm.pt` và `cache_embeddings/arxiv_seed1_minilm.pt`.
 3. `python tests/test_data_integrity.py` báo `PASS`. Sẵn sàng viết code GĐ2–GĐ3 và chạy dry-run ở **Gói 3.5** trước khi lên Kaggle.
+
+---
+
+## 4. Thực thi trên Kaggle
+
+**Bước 1 — đưa dữ liệu lên** (từ máy local, không cần notebook). Split đã được tạo sẵn trên máy bằng `src/split_units.py`.
+
+| Kaggle Dataset (private, chia sẻ cho tài khoản B) | Nội dung |
+| :--- | :--- |
+| `c2u-data` | 4 file nguồn trong `data/`, gồm **đúng file ArXiv đã dùng** để chia split |
+| `c2u-splits` | `processed_splits/` (12 split đơn + 3 split đa khái niệm) và `manifests/` |
+
+**Bước 2 — mã hóa:**
+
+| Notebook | Tài khoản | Accelerator | Đầu vào | Việc | Đầu ra | Ước lượng |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| NB0 `c2u-nb0-smoke` | A **và** B | GPU T4×2 | `c2u-splits` | kiểm tra môi trường, ghim revision mô hình và phiên bản vLLM, đo thông lượng LLM và tỷ lệ từ chối của kẻ tấn công (`00_Setup_chung.md` §5) | `manifests/env_*.json` | 1–2 giờ |
+| NB1 `c2u-nb1-encode` | A | GPU T4×2 | `c2u-splits` | Gói 1.3 cho 15 split × 4 encoder (gồm 12 unit đa khái niệm mà GĐ4 Gói 4.3 cần) | Kaggle Dataset `c2u-emb` | 1–2 giờ |
+
+```python
+# NB1, sau ô khởi động chuẩn (00_Setup_chung.md §4.4)
+!python -m src.encode_cache --splits all --encoders minilm bge e5 qwen3
+!python -m pytest -q tests/test_data_integrity.py
+```
+
+**Kiểm tra đồng thuận** (đề xuất ĐX-31): B chạy lại `split_units.py` trên `c2u-data`, so `file_sha256` trong manifest với bản của A.
+
+---
+
+## 5. Dành cho AI (đọc trước khi viết code GĐ1)
+
+* **Đọc:** `99_Dac_ta_cho_AI.md` §0 (quy tắc và ba loại nhãn [PLAN]/[CODE]/[ĐX]), §2, §4–§6, §15.
+* **Không sửa `src/split_units.py`.** Code mới đọc split theo đúng schema ở SPEC §5.4: trường `query`, `document`, `is_target`, `label`.
+* **Module cần viết:** `src/encode_cache.py`, `tests/test_data_integrity.py`.
+* **Đề xuất liên quan, phải được duyệt trước khi dùng:** ĐX-06 (tham số mã hóa), ĐX-07 (mode của `calib_labeled_embs`), ĐX-31 (kiểm tra đồng thuận).

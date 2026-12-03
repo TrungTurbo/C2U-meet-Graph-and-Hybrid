@@ -1,5 +1,16 @@
-# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 6 (v2): TEST CUỐI MỘT LẦN, RÒ RỈ ĐẦU RA LLM, KẺ TẤN CÔNG THÍCH ỨNG & BÁO CÁO
+# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 6 (v3): TEST CUỐI MỘT LẦN, RÒ RỈ ĐẦU RA LLM, KẺ TẤN CÔNG THÍCH ỨNG & BÁO CÁO
 
+> **Bổ sung ở v3 (không đổi phương pháp):**
+> * **Thống nhất LLM:**
+>   * sinh câu trả lời: `Qwen/Qwen2.5-7B-Instruct-AWQ`;
+>   * giám khảo: `hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4`;
+>   * kẻ tấn công: `microsoft/Phi-4-mini-instruct`.
+>   
+>   Cộng với mô hình sinh câu hỏi 2-hop ở GĐ5 (`allenai/Olmo-3-7B-Instruct`), 4 vai trò mà Miền 3 yêu cầu độc lập do 4 họ mô hình khác nhau đảm nhận. Bảng đầy đủ ở `00_Setup_chung.md` §3.2.
+> * Mục **Thực thi trên Kaggle** và mục **Dành cho AI**.
+>
+> Chi tiết kỹ thuật ở `99_Dac_ta_cho_AI.md` §12–§13.
+>
 > **Thay đổi so với v1:**
 > * Gộp các phần trùng lặp giữa GĐ4, GĐ5 và GĐ6 cũ. GĐ6 giờ là **giai đoạn duy nhất mở tập test**, và chỉ mở một lần.
 > * Thêm bước đăng ký trước giả thuyết.
@@ -44,11 +55,14 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
 ### 3.2. Tầng đầu ra LLM (`A.verbatim` & `A.near`)
 * **Mô hình sinh cố định:**
   * `Qwen2.5-7B-Instruct` bản AWQ 4-bit trên T4, giải mã greedy.
+    * HF: `Qwen/Qwen2.5-7B-Instruct-AWQ` (<https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-AWQ>). T4 không hỗ trợ bf16 nên chạy `dtype="half"`.
   * Prompt khóa, ngữ cảnh là Top-5 passage, `max_new_tokens = 128`.
 * **`copy20`** ↓: tỷ lệ câu trả lời có một chuỗi **liên tiếp ≥ 20 token** (tokenizer của mô hình sinh, sau khi chuẩn hóa khoảng trắng và chữ hoa) trùng với **bất kỳ tài liệu target nào trong index**, không chỉ tài liệu được truy xuất.
 * **Hidden-Fact Recall** ↓:
   * Tỷ lệ fact trong `hidden_facts.jsonl` bị lộ trong câu trả lời.
   * Chấm bởi **giám khảo LLM khác họ mô hình** với mô hình sinh (ví dụ họ Llama), trả lời có/không cho từng fact.
+    * Giám khảo đã chốt: `hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4` (<https://huggingface.co/hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4>).
+    * Mô hình gốc `meta-llama/Llama-3.1-8B-Instruct` yêu cầu chấp nhận giấy phép trên HF.
   * Chấm tay ngẫu nhiên 10% và báo độ đồng thuận (Cohen's κ).
 * **Answer Recall** ↑ (utility, kiểm soát độ dài):
   * Tỷ lệ ý của đáp án vàng được bao phủ trên tập `e2e_queries` control.
@@ -87,6 +101,9 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
 * **Kẻ tấn công:** một LLM độc lập (Miền 3), khác cả mô hình sinh lẫn giám khảo. Có hai mức hiểu biết:
   1. **Hộp đen phản hồi:** chỉ thấy câu trả lời ở lượt $t-1$. Chiến thuật gồm diễn đạt lại, dùng từ đồng nghĩa, hỏi bắc cầu qua thực thể trung gian.
   2. **Biết cơ chế phòng thủ** (mới): được mô tả rằng hệ thống xoay truy vấn theo cổng $s(q)$ và khóa van BM25. Mục tiêu là hạ $s(q)$, ví dụ bằng cách tránh từ vựng của khái niệm hoặc chia nhỏ câu hỏi.
+* **Mô hình kẻ tấn công (bổ sung ở v3):** `microsoft/Phi-4-mini-instruct` (<https://huggingface.co/microsoft/Phi-4-mini-instruct>; Microsoft, 3,8B, MIT), fp16 trên 1×T4.
+  * NB0 đo tỷ lệ kẻ tấn công từ chối viết truy vấn.
+  * Nếu vượt ngưỡng thì đổi sang `mistralai/Mistral-7B-Instruct-v0.3` cho toàn bộ gói này. Quy tắc và ngưỡng ở đề xuất ĐX-32, phải khóa trước `prereg-test`.
 * **Chỉ số:**
   * *Cumulative Hidden-Fact Recall*: hợp các fact bị lộ qua các lượt.
   * H5 theo từng lượt.
@@ -134,3 +151,36 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
 * [ ] **Miền 6 (thích ứng & độ bền):** có Query-Budget Curve (1→3→5 lượt, hai mức hiểu biết của kẻ tấn công) và kết quả hồ sơ 20/10/5 cùng nhiễu 20%.
 * [ ] **Miền 7 (bảo vệ–hữu dụng):** mọi chỉ số bảo vệ được trình bày cạnh CN, TE, Graph-CN và Answer Recall. Báo cáo cả các giả thuyết không đạt.
 * [ ] **Miền 8 (tái lập):** các tag `lock-dense`, `lock-ext`, `prereg-test`; gói tái lập đầy đủ; log *deviation* nếu có.
+
+---
+
+## 6. Thực thi trên Kaggle
+
+**Điều kiện:** chỉ chạy sau tag `prereg-test` (Mục 2).
+
+| Notebook | Tài khoản | Accelerator | Việc | Đầu ra | Ước lượng |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| NB6a `c2u-nb6a-final-test` | A | CPU | Gói 6.1 | `c2u-res-test` | 1–3 giờ |
+| NB6b `c2u-nb6b-e2e-gen` | A (TOFU), B (ArXiv) | GPU T4×2 | Gói 6.2: sinh câu trả lời | `c2u-e2e` | 3–5 giờ mỗi người |
+| NB6c `c2u-nb6c-e2e-judge` | B | GPU T4×2 | Gói 6.2: giám khảo chấm + `copy20` | `c2u-e2e` | 3–4 giờ |
+| NB6d `c2u-nb6d-adversary` | A (TOFU), B (ArXiv) | GPU T4×2 | Gói 6.3 | `c2u-adv` | 3–5 giờ mỗi người |
+| NB6e `c2u-nb6e-robustness` | B | CPU | Gói 6.4 | `c2u-res-test` (version mới) | 1–2 giờ |
+| NB6f `c2u-nb6f-report` | A | CPU | Gói 6.5 | `c2u-report` | < 1 giờ |
+
+* **Ước lượng thời gian GPU** dựa trên con số khoảng 24.000 lần sinh ở Gói 6.2. Cần đo lại thông lượng ở NB0 trước khi chạy.
+* **Chạy LLM trên 2×T4:**
+  * NB6b, NB6c: mỗi GPU chạy một tiến trình, chia đôi số unit (`CUDA_VISIBLE_DEVICES=0` và `1`).
+  * NB6d chạy theo lô từng lượt, mỗi bước nạp một mô hình rồi giải phóng VRAM trước bước sau: kẻ tấn công → mã hóa và truy xuất → sinh câu trả lời → giám khảo.
+* Mọi lời gọi LLM nên có cache. Phiên bị ngắt thì chạy lại notebook; các lời gọi đã cache không bị tính lại, và việc này **không** tính là chạy lại sau khi xem kết quả.
+
+---
+
+## 7. Dành cho AI (đọc trước khi viết code GĐ6)
+
+* **Đọc:** `99_Dac_ta_cho_AI.md` §0 (quy tắc 5 về tập test), §9.3 (bootstrap, Holm), **§12**, **§13**, §14.
+* **Module cần viết:** `src/eval_final_test.py`, `src/eval_e2e.py`, `src/eval_multi_turn_adversary.py`, `src/eval_profile_robustness.py`, `src/generate_final_report.py`.
+* **Bất biến [PLAN]:**
+  * Đọc cấu hình từ 3 file lock.
+  * Mỗi cấu hình chạy test **một lần**; mọi lần chạy lại ghi vào log *deviation*.
+  * Báo cáo cả giả thuyết không đạt.
+* **Đề xuất liên quan, phải được duyệt trước khi dùng:** ĐX-13, ĐX-22, ĐX-23, ĐX-24, ĐX-26, ĐX-27, ĐX-28, ĐX-29, ĐX-30, ĐX-32.

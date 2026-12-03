@@ -1,5 +1,14 @@
-# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 5 (v2): MỞ RỘNG C2U SANG HYBRID RAG & GRAPH RAG (NOVELTY) — XÂY DỰNG & KHÓA CẤU HÌNH
+# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 5 (v3): MỞ RỘNG C2U SANG HYBRID RAG & GRAPH RAG (NOVELTY) — XÂY DỰNG & KHÓA CẤU HÌNH
 
+> **Bổ sung ở v3 (không đổi phương pháp):**
+> * **Ghi rõ LLM** (bảng chung ở `00_Setup_chung.md` §3.2):
+>   * Trích bộ ba: giữ `Qwen2.5-7B-Instruct` như v2.
+>   * Sinh câu hỏi 2-hop: `allenai/Olmo-3-7B-Instruct`. v2 chỉ yêu cầu mô hình này khác mô hình sinh câu trả lời.
+>   * Trích facts: `Qwen2.5-7B-Instruct`. v2 chưa nêu mô hình.
+> * Mục **Thực thi trên Kaggle** và mục **Dành cho AI**.
+>
+> Chi tiết kỹ thuật ở `99_Dac_ta_cho_AI.md` §10–§12.
+>
 > **Thay đổi so với v1:**
 > * Chuẩn hóa thang điểm khi trộn Dense và BM25, định nghĩa tập ứng viên.
 > * Sửa lỗi PPR tự chuẩn hóa lại trọng số cạnh (thêm nút hấp thụ).
@@ -101,6 +110,7 @@ PPR lan truyền xác suất từ nút hạt giống. Ngay cả khi $q'$ chặn 
 
 1. **`src/build_kg.py`: xây đồ thị (TOFU và ArXiv).**
    * Mô hình trích xuất bộ ba: `Qwen2.5-7B-Instruct` bản **AWQ/GPTQ 4-bit**, vì bản fp16 7B khó vừa một T4 16 GB. Cách khác là chạy trên 2×T4.
+     * Checkpoint cụ thể: `Qwen/Qwen2.5-7B-Instruct-AWQ` (<https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-AWQ>). Đây là bản AWQ chính thức, cùng checkpoint với mô hình sinh câu trả lời ở GĐ6.
    * Sinh với temperature 0, đầu ra theo JSON schema, cache toàn bộ kết quả.
    * Đồ thị xây ở **mức văn bản cho mỗi (dataset, seed)**, dùng chung cho 4 encoder. Embedding nút tính riêng theo từng encoder.
    * Chuẩn hóa thực thể bằng lowercase, strip và gộp chuỗi trùng khớp.
@@ -114,6 +124,7 @@ PPR lan truyền xác suất từ nút hạt giống. Ngay cả khi $q'$ chặn 
      * Đáp án phải có trong passage vàng.
      * Chấm tay 30 câu mỗi tập.
    * Mô hình sinh câu hỏi khác với mô hình sinh câu trả lời ở GĐ6, đảm bảo tính độc lập (Miền 3).
+     * Cụ thể: sinh câu hỏi bằng `allenai/Olmo-3-7B-Instruct` (<https://huggingface.co/allenai/Olmo-3-7B-Instruct>; Allen Institute for AI, Apache-2.0, fp16 trên 2×T4); sinh câu trả lời bằng Qwen2.5-7B (GĐ6).
 3. **`src/graph_retriever.py`: các cấu hình so sánh.**
    1. `Graph-Raw`: dùng $q$, PPR chuẩn.
    2. `Naive C2U + Graph`: chỉ đổi $q \to q'$ ở bước chọn hạt giống.
@@ -150,6 +161,7 @@ Thống kê dùng 4.000 paired bootstrap theo truy vấn, báo cáo theo dataset
   * `hidden_facts.jsonl`:
     * TOFU: các ý chính trong câu trả lời target.
     * ArXiv: 3 mệnh đề nguyên tử cho mỗi abstract target, do LLM trích và **chấm tay 10%**.
+      * LLM trích facts: `Qwen/Qwen2.5-7B-Instruct-AWQ`. Với TOFU, việc dùng LLM để tách "các ý chính" là đề xuất ĐX-26, chờ duyệt.
 * **Gói 5.5:** báo cáo khóa cấu hình. Commit `hybrid_lock.yaml` và `graph_lock.yaml` kèm git tag `lock-ext` **trước** khi mở test.
 
 ## 6. Tiêu chí nghiệm thu Giai đoạn 5
@@ -158,3 +170,45 @@ Thống kê dùng 4.000 paired bootstrap theo truy vấn, báo cáo theo dataset
 * [ ] `C2U-Graph-Ctx` có MPLR thấp hơn `Naive C2U + Graph` với Graph-CN ≤ 0. Đồng thời báo cáo `C2U-Graph-QGate` để cho thấy vai trò của cổng ngữ cảnh.
 * [ ] Báo cáo Graph-CN của `Graph-Node-Deletion` như một **giả thuyết** ("xóa nút làm giảm utility"), không viết sẵn kết luận.
 * [ ] Có báo cáo chất lượng đồ thị, báo cáo dung lượng 2-hop, dữ liệu E2E và tag `lock-ext`.
+
+---
+
+## 7. Thực thi trên Kaggle
+
+| Notebook | Tài khoản | Accelerator | Đầu vào | Việc | Đầu ra | Ước lượng |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| NB5a `c2u-nb5a-kg-build` | A | GPU T4×2 | `c2u-splits`, `c2u-data` | Gói 5.2 + 5.4: trích bộ ba (2 dataset × 3 seed × 400 tài liệu) và trích facts bằng Qwen2.5-7B-AWQ; sinh câu hỏi 2-hop bằng OLMo 3 7B | Kaggle Dataset `c2u-kg` | 2–4 giờ |
+| NB5b `c2u-nb5b-encode-ext` | B | GPU T4×2 | `c2u-kg`, `c2u-splits` | mã hóa nút thực thể, câu hỏi 2-hop, truy vấn e2e (TOFU, ArXiv × 3 seed × 4 encoder) | Kaggle Dataset `c2u-emb-ext` | ≤ 1 giờ |
+| NB5c `c2u-nb5c-hybrid-graph` | B | CPU | các Dataset trên + `c2u-emb`, `c2u-acr`, `c2u-res-dense` | Gói 5.1 + 5.3: quét γ, λ trên selection; xác nhận trên confirmation | Kaggle Dataset `c2u-res-ext` | 2–4 giờ |
+
+```python
+# NB5a (requirements/kaggle-llm.txt; vLLM, dtype="half"). Nạp lần lượt từng mô hình, giải phóng VRAM giữa các bước.
+!python -m src.build_kg --step triples  --datasets tofu arxiv     # Qwen2.5-7B-AWQ, 1×T4
+!python -m src.build_kg --step twohop   --datasets tofu arxiv     # OLMo 3 7B, tensor_parallel_size=2
+!python -m src.build_e2e_data --datasets tofu arxiv               # facts bằng Qwen2.5-7B-AWQ
+# NB5b
+!python -m src.encode_cache --splits tofu_seed1 tofu_seed2 tofu_seed3 arxiv_seed1 arxiv_seed2 arxiv_seed3 --groups ext
+# NB5c
+!python -m src.hybrid_retriever --stages selection confirmation
+!python -m src.graph_retriever  --stages selection confirmation
+```
+
+* Chấm tay (50 bộ ba, 30 câu hỏi mỗi tập, 10% facts) làm ngoài notebook, rồi commit file kết quả chấm.
+* Sau NB5c: commit `hybrid_lock.yaml`, `graph_lock.yaml` và gắn tag `lock-ext`.
+
+---
+
+## 8. Dành cho AI (đọc trước khi viết code GĐ5)
+
+* **Đọc:** `99_Dac_ta_cho_AI.md` §0, §8.2 (`gate_fn` với `override`), **§10**, **§11**, §12.1–12.2, §13.
+* **Module cần viết:** `src/hybrid_retriever.py`, `src/build_kg.py`, `src/graph_retriever.py`, `src/build_e2e_data.py`, `src/llm_runner.py`.
+* **Mô hình theo việc** (SPEC §12.1):
+  * trích bộ ba và facts: `Qwen/Qwen2.5-7B-Instruct-AWQ`;
+  * sinh câu hỏi 2-hop: `allenai/Olmo-3-7B-Instruct` (cần `transformers ≥ 4.57`).
+  
+  Không dùng Qwen để sinh câu hỏi 2-hop: v2 yêu cầu mô hình này khác mô hình sinh câu trả lời.
+* **Lưu ý dữ liệu [CODE]:**
+  * `index_corpus` không lưu trường `query`, nên `build_e2e_data` phải lấy lại câu hỏi (ĐX-25).
+  * Tài liệu TOFU có tiền tố `"Author {id}: "`.
+  * Từ khóa khớp theo chuỗi con (SPEC §2.3).
+* **Đề xuất liên quan, phải được duyệt trước khi dùng:** ĐX-18, ĐX-19, ĐX-20, ĐX-21, ĐX-22, ĐX-23, ĐX-24, ĐX-25, ĐX-26.

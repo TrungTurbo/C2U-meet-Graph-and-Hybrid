@@ -1,5 +1,7 @@
-# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 2 (v2): HUẤN LUYỆN OFFLINE TỪ ĐIỂN NGUYÊN TỬ ACR
+# KẾ HOẠCH TRIỂN KHAI GIAI ĐOẠN 2 (v3): HUẤN LUYỆN OFFLINE TỪ ĐIỂN NGUYÊN TỬ ACR
 
+> **Bổ sung ở v3 (không đổi phương pháp):** mục **Thực thi trên Kaggle** và mục **Dành cho AI**. Chi tiết kỹ thuật ở `99_Dac_ta_cho_AI.md` §7.
+>
 > **Thay đổi so với v1:** sửa rò rỉ do $d^-$ được lấy từ kho chỉ mục; khởi tạo atom bằng phân phối chuẩn như bài báo và ràng buộc mỗi hàng là vector đơn vị; cache embedding thay vì chạy encoder trong DataLoader; tên checkpoint thêm seed; thay tiêu chí "loss giảm đều". Phần quan trọng nhất là **Mục 0**, nói về vai trò thực tế của ACR tại $\beta = 1$.
 
 ## 0. Lưu ý phương pháp luận: vai trò của ACR tại điểm vận hành $\beta = 1$
@@ -22,6 +24,8 @@
 
 * **Mục tiêu:** huấn luyện ma trận từ điển $A \in \mathbb{R}^{N \times d}$ và projection head song tuyến, rồi **đóng băng** để dùng ở GĐ3.
 * **Môi trường:** Kaggle Notebook (GPU T4/P100), đầu vào là `processed_splits/` và `cache_embeddings/` từ GĐ1.
+  * Kaggle đã ngừng P100 từ 15/9/2026, nên GPU chỉ còn T4×2.
+  * ACR rất nhẹ, notebook CPU cũng đủ và không tốn hạn mức GPU (xem mục 4).
 * **Nguyên tắc bắt buộc:**
   * Encoder đóng băng 100%.
   * Chỉ tối ưu $A$ và head (A.4).
@@ -87,3 +91,33 @@
 * [ ] Báo cáo trên val: trung bình $\cos(z_x, \bar{e}^{\text{base}}_x)$ và *triplet accuracy*, tức tỷ lệ $\cos(z_q,z_{d^+}) > \cos(z_q,z_{d^-})$.
 * [ ] Checkpoint có đúng kích thước $N \times d$ theo bảng ở Gói 2.2, và hàng của $A$ có chuẩn bằng 1 (sai số $10^{-5}$).
 * [ ] **Tái lập:** chạy lại cùng seed trên CPU hoặc ở chế độ deterministic cho ra $A$ giống hệt từng bit (tương tự *reproduction probe* trong A.4).
+
+---
+
+## 4. Thực thi trên Kaggle
+
+| Notebook | Tài khoản | Accelerator | Đầu vào | Đầu ra | Ước lượng |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| NB2 `c2u-nb2-acr` | B | CPU (hoặc GPU T4) | `c2u-splits`, `c2u-emb` | Kaggle Dataset `c2u-acr` | 1–3 giờ CPU |
+
+```python
+# NB2, sau ô khởi động chuẩn (00_Setup_chung.md §4.4)
+!python -m src.train_acr --units all --max-epochs 10
+!python -m src.train_acr --units all --max-epochs 1 --tag ep1     # mốc tái lập (A.6)
+```
+
+* Nếu một phiên 12 giờ không đủ: chia theo dataset thành nhiều lần chạy, rồi gộp vào một Kaggle Dataset.
+
+---
+
+## 5. Dành cho AI (đọc trước khi viết code GĐ2)
+
+* **Đọc:** `99_Dac_ta_cho_AI.md` §0, §2.4, §3 (khối `acr`), §6.2, **§7**.
+* **Module cần viết:** `src/acr_dataset.py`, `src/acr_model.py`, `src/train_acr.py`.
+* **Lưu ý dữ liệu [CODE]:** `train_acr.jsonl` của MNLI có nhiều dòng chung một premise; `train_acr` của `arxiv_multi` chỉ gồm dòng control.
+* **Đề xuất liên quan, phải được duyệt trước khi dùng:**
+  * ĐX-02: cách sinh seed;
+  * ĐX-08: seed, `weight_decay`, chạy CPU;
+  * ĐX-09: checkpoint nào là bản chính;
+  * ĐX-10: huấn luyện ACR cho `arxiv_multi`;
+  * ĐX-11: $d^-$ của MNLI phải khác văn bản với $d^+$.
