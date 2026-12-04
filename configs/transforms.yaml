@@ -20,4 +20,4 @@ cer_packing:
   token_budget: 512
   max_docs: 50
   allow_partial_last_doc: true
-  preferred_tokenizer: "Qwen/Qwen2.5-7B-Instruct"
+  preferred_tokenizer: "Qwen/Qwen2.5-7B-Instruct-AWQ"

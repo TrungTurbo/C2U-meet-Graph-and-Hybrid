@@ -142,7 +142,42 @@ def train_single_unit(
     train_jsonl_path = os.path.join(split_dir, "train_acr.jsonl")
     train_sha256 = compute_file_sha256(train_jsonl_path)
 
-    for epoch in range(max_epochs):
+    def _evaluate_loader(loader) -> dict:
+        model.eval()
+        totals = {"total": 0.0, "tri": 0.0, "align": 0.0, "ent": 0.0, "acc": 0.0, "align_cos": 0.0}
+        n_batches = 0
+        with torch.no_grad():
+            for q_b, pos_b, neg_b in loader:
+                outputs = model(q_b, pos_b, neg_b)
+                loss_dict = criterion(outputs, q_b, pos_b, neg_b)
+                totals["total"] += loss_dict["total_loss"].item()
+                totals["tri"] += loss_dict["loss_tri"].item()
+                totals["align"] += loss_dict["loss_align"].item()
+                totals["ent"] += loss_dict["loss_ent"].item()
+                totals["acc"] += loss_dict["triplet_acc"].item()
+                totals["align_cos"] += loss_dict["mean_align_cos"].item()
+                n_batches += 1
+        return {k: v / max(1, n_batches) for k, v in totals.items()}
+
+    # SPEC §7.4 [PLAN]: Epoch 0 = đánh giá trước khi huấn luyện, ghi vào history[0]
+    train_ds.set_epoch(0)
+    train_summary_0 = _evaluate_loader(train_loader)
+    val_summary_0 = _evaluate_loader(val_loader)
+    init_lr = optimizer.param_groups[0]["lr"]
+    print(
+        f"  Epoch [00/{max_epochs:02d}] (Pre-train) "
+        f"Train Loss: {train_summary_0['total']:.4f} (tri={train_summary_0['tri']:.4f}, align={train_summary_0['align']:.4f}, ent={train_summary_0['ent']:.4f}) | "
+        f"Val Loss: {val_summary_0['total']:.4f} (tri={val_summary_0['tri']:.4f}, acc={val_summary_0['acc']*100:.1f}%, align_cos={val_summary_0['align_cos']:.3f}) | "
+        f"LR: {init_lr:.1e}"
+    )
+    history.append({
+        "epoch": 0,
+        "train": train_summary_0,
+        "val": val_summary_0,
+        "lr": init_lr,
+    })
+
+    for epoch in range(1, max_epochs + 1):
         train_ds.set_epoch(epoch)
         model.train()
         train_totals = {"total": 0.0, "tri": 0.0, "align": 0.0, "ent": 0.0, "acc": 0.0, "align_cos": 0.0}
@@ -164,36 +199,19 @@ def train_single_unit(
             train_totals["align_cos"] += loss_dict["mean_align_cos"].item()
             n_train_batches += 1
 
-        # Validation
-        model.eval()
-        val_totals = {"total": 0.0, "tri": 0.0, "align": 0.0, "ent": 0.0, "acc": 0.0, "align_cos": 0.0}
-        n_val_batches = 0
-
-        with torch.no_grad():
-            for q_b, pos_b, neg_b in val_loader:
-                outputs = model(q_b, pos_b, neg_b)
-                loss_dict = criterion(outputs, q_b, pos_b, neg_b)
-                val_totals["total"] += loss_dict["total_loss"].item()
-                val_totals["tri"] += loss_dict["loss_tri"].item()
-                val_totals["align"] += loss_dict["loss_align"].item()
-                val_totals["ent"] += loss_dict["loss_ent"].item()
-                val_totals["acc"] += loss_dict["triplet_acc"].item()
-                val_totals["align_cos"] += loss_dict["mean_align_cos"].item()
-                n_val_batches += 1
-
         train_summary = {k: v / max(1, n_train_batches) for k, v in train_totals.items()}
-        val_summary = {k: v / max(1, n_val_batches) for k, v in val_totals.items()}
+        val_summary = _evaluate_loader(val_loader)
         current_lr = optimizer.param_groups[0]["lr"]
 
         print(
-            f"  Epoch [{epoch+1:02d}/{max_epochs:02d}] "
+            f"  Epoch [{epoch:02d}/{max_epochs:02d}] "
             f"Train Loss: {train_summary['total']:.4f} (tri={train_summary['tri']:.4f}, align={train_summary['align']:.4f}, ent={train_summary['ent']:.4f}) | "
             f"Val Loss: {val_summary['total']:.4f} (tri={val_summary['tri']:.4f}, acc={val_summary['acc']*100:.1f}%, align_cos={val_summary['align_cos']:.3f}) | "
             f"LR: {current_lr:.1e}"
         )
 
         history.append({
-            "epoch": epoch + 1,
+            "epoch": epoch,
             "train": train_summary,
             "val": val_summary,
             "lr": current_lr
@@ -201,10 +219,10 @@ def train_single_unit(
 
         scheduler.step(val_summary["total"])
 
-        # Theo dõi checkpoint tốt nhất theo val total loss
+        # Theo dõi checkpoint tốt nhất theo val total loss trong các epoch huấn luyện (1..max_epochs)
         if val_summary["total"] < best_val_loss:
             best_val_loss = val_summary["total"]
-            best_epoch = epoch + 1
+            best_epoch = epoch
             no_improve_count = 0
             best_state = {
                 "A_normalized": model.get_normalized_dictionary().detach().cpu(),
@@ -212,8 +230,8 @@ def train_single_unit(
             }
         else:
             no_improve_count += 1
-            if no_improve_count >= 2 and epoch >= 2:
-                print(f"  -> Dừng sớm (Early Stopping) tại epoch {epoch+1} vì Val Loss không giảm sau 2 epoch liên tiếp.")
+            if no_improve_count >= 2:
+                print(f"  -> Dừng sớm (Early Stopping) tại epoch {epoch} vì Val Loss không giảm sau 2 epoch liên tiếp.")
                 break
 
     # Nghiệm thu chuẩn: A có hàng chuẩn 1
@@ -242,6 +260,7 @@ def train_single_unit(
             "lambda_align": 1.0,
             "lambda_ent": 0.02,
             "lr": lr,
+            "epoch0_val_loss": val_summary_0["total"],
             "best_epoch": best_epoch,
             "best_val_loss": best_val_loss,
             "train_acr_sha256": train_sha256
@@ -253,28 +272,67 @@ def train_single_unit(
     return ckpt_path
 
 
+def _resolve_cache_paths(args) -> list:
+    if args.cache_path:
+        if not os.path.exists(args.cache_path):
+            raise FileNotFoundError(f"Không tìm thấy cache file: {args.cache_path}")
+        return [args.cache_path]
+    if args.units:
+        if len(args.units) == 1 and args.units[0].lower() == "all":
+            if not os.path.isdir(args.cache_dir):
+                raise FileNotFoundError(f"Không tìm thấy thư mục cache: {args.cache_dir}")
+            paths = sorted(
+                os.path.join(args.cache_dir, fn)
+                for fn in os.listdir(args.cache_dir)
+                if fn.endswith(".pt") and not fn.endswith("_transforms.pt")
+            )
+            if not paths:
+                raise FileNotFoundError(f"Không có file cache .pt nào trong {args.cache_dir}")
+            return paths
+        paths = []
+        for u in args.units:
+            if os.path.exists(u):
+                paths.append(u)
+            else:
+                fname = u if u.endswith(".pt") else f"{u}.pt"
+                p = os.path.join(args.cache_dir, fname)
+                if not os.path.exists(p):
+                    raise FileNotFoundError(f"Không tìm thấy unit '{u}' tại '{p}'")
+                paths.append(p)
+        return paths
+    raise ValueError("Phải truyền --cache_path hoặc --units (ví dụ --units all hoặc --units tofu_seed1_minilm).")
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Huấn luyện ACR offline theo chuẩn Giai đoạn 2 (v2)")
-    parser.add_argument("--cache_path", type=str, required=True, help="Đường dẫn file cache .pt từ GĐ1")
-    parser.add_argument("--output_dir", type=str, default="checkpoints")
-    parser.add_argument("--max_epochs", type=int, default=10, help="Số epoch tối đa (1 cho mốc tái lập, 10 cho đầy đủ)")
+    parser = argparse.ArgumentParser(description="Huấn luyện ACR offline theo chuẩn Giai đoạn 2 (SPEC §7)")
+    parser.add_argument("--cache_path", type=str, default=None, help="Đường dẫn 1 file cache .pt từ GĐ1")
+    parser.add_argument("--units", nargs="+", default=None, help="Danh sách unit (vd tofu_seed1_minilm) hoặc 'all'")
+    parser.add_argument("--cache_dir", "--cache-dir", dest="cache_dir", type=str, default="cache_embeddings")
+    parser.add_argument("--output_dir", "--output-dir", dest="output_dir", type=str, default="checkpoints")
+    parser.add_argument("--max_epochs", "--max-epochs", dest="max_epochs", type=int, default=10, help="Số epoch tối đa (1 cho mốc tái lập, 10 cho đầy đủ)")
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--ckpt_suffix", type=str, default="", help="Hậu tố tùy chọn cho tên checkpoint (ví dụ ep1)")
+    parser.add_argument("--ckpt_suffix", "--tag", dest="ckpt_suffix", type=str, default="", help="Hậu tố tùy chọn cho tên checkpoint (ví dụ ep1)")
+    parser.add_argument("--overwrite", action="store_true", help="Ghi đè checkpoint hiện có")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
-    train_single_unit(
-        cache_path=args.cache_path,
-        output_dir=args.output_dir,
-        max_epochs=args.max_epochs,
-        lr=args.lr,
-        batch_size=args.batch_size,
-        device=args.device,
-        seed=args.seed,
-        ckpt_suffix=args.ckpt_suffix
-    )
+    os.makedirs(args.output_dir, exist_ok=True)
+    cache_paths = _resolve_cache_paths(args)
+    print(f"[Train ACR] Số unit cần huấn luyện: {len(cache_paths)} | max_epochs={args.max_epochs} | tag='{args.ckpt_suffix}'")
+
+    for cp in cache_paths:
+        train_single_unit(
+            cache_path=cp,
+            output_dir=args.output_dir,
+            max_epochs=args.max_epochs,
+            lr=args.lr,
+            batch_size=args.batch_size,
+            device=args.device,
+            seed=args.seed,
+            ckpt_suffix=args.ckpt_suffix,
+        )
 
 
 if __name__ == "__main__":

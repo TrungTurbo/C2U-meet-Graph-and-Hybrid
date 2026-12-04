@@ -1,0 +1,16 @@
+# requirements/local.txt — Cài đặt trên máy local (00_Setup_chung.md §4.6, GĐ1 Gói 1.1)
+torch
+sentence-transformers>=2.7
+transformers>=4.51
+huggingface_hub
+scikit-learn
+numpy
+scipy
+pandas
+tqdm
+pyyaml
+rank_bm25
+networkx
+concept-erasure
+pytest
+

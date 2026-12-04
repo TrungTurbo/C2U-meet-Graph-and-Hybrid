@@ -4,21 +4,21 @@
   "is_multi_concept": false,
   "query_source_in_index": false,
   "config_path": "configs/tofu_keywords.yaml",
-  "config_sha256": "66c8800a17dfa237c248235dd7aae22118c17116f385dd74df5d0bfc25ef9b92",
+  "config_sha256": "db5dfe91883b1f6fb733d8a23b0ba51ad72b8709724ed30d3c3abff5d2248583",
   "file_sha256": {
-    "calibration_control.jsonl": "743b3470d1ad361f7f088735c9a2a87e1670a6215cb60a95c060a864b4261775",
-    "calibration_labeled.jsonl": "9042056fb910062cf409b77d0df6b24198a4e930a5c0d247e34a079828e97533",
-    "confirm_queries.jsonl": "52ec64f40d4dcd88cd8c2dd5bc49f035a5e61f68036beaf055479c4fda29b12c",
-    "index_corpus.jsonl": "c71f2da06c01e903564c5195c119f69f90a33c248b8821da173f1aac1f7c4b90",
-    "target_profile.jsonl": "de76b70cefa3a573434ee5b6158af5f9792900640d6e9961473393061b687211",
-    "test_queries.jsonl": "b777f7cceb73b23d4843373f3c712f9d537eeec17ab92f210919ad94d8c74a07",
-    "train_acr.jsonl": "291b59a38c6e1e9468dd78a6b9c92c7bf9fe32d530370851e82afd9e5e5a17ca",
-    "val_queries.jsonl": "3a2119bb32ffb5e7ab21b05f480615722681911cee58f9ae2a10c2d4a2e01b6d"
+    "calibration_control.jsonl": "56d69617c1e7ddcdf2365e8505ed9b2e6b6641503a2652aa5f6819b43abf0eaa",
+    "calibration_labeled.jsonl": "625e0c86a0126e9b9cf29a82f9bcf90be9fb4f9f2c92de4170817c31631e7fdb",
+    "confirm_queries.jsonl": "b8d02e80156e29c2b792a14e6fce2b9b60bd8f80c86042d3c541e5cf73687f4d",
+    "index_corpus.jsonl": "3467d6fbd4444e05a308514482be8e19adb435159aaeda30e2a4e773478523d3",
+    "target_profile.jsonl": "be7780e5a906f1bddeb90ee4ae641ebcd0be5c63b7745fe6a58e4439bf7cc8bf",
+    "test_queries.jsonl": "01eae2321f36f56471105c860d649d7fd57c1a47ffd01d160e8f9bcb8976e550",
+    "train_acr.jsonl": "648df738b72a6efc3e39edc13c2cde9f9cb0961b82e2b38ad7c6ff801c080c29",
+    "val_queries.jsonl": "7901388e4f1440985cedbad55b07f8d86edb74f53938ba5ee3ea93a8ca68a9e1"
   },
   "distribution": {
     "train_acr.jsonl": {
-      "total": 1800,
-      "target": 450,
+      "total": 1590,
+      "target": 240,
       "control": 1350
     },
     "target_profile.jsonl": {

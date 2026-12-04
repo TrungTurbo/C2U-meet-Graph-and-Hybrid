@@ -210,5 +210,6 @@ Thống kê dùng 4.000 paired bootstrap theo truy vấn, báo cáo theo dataset
 * **Lưu ý dữ liệu [CODE]:**
   * `index_corpus` không lưu trường `query`, nên `build_e2e_data` phải lấy lại câu hỏi (ĐX-25).
   * Tài liệu TOFU có tiền tố `"Author {id}: "`.
-  * Từ khóa khớp theo chuỗi con (SPEC §2.3).
+  * Từ khóa khớp theo **nguyên từ** bằng hàm `kw_match` (SPEC §2.3, sau C-03). Dùng cho bộ lọc câu hỏi 2-hop và phân tầng ArXiv.
+* **Đã chốt (04/12/2026):** đồ thị **vô hướng**. Cạnh passage–thực thể và thực thể–thực thể đi hai chiều, ma trận `Wb` đối xứng, để PPR đi được từ thực thể về passage (SPEC §11.1).
 * **Đề xuất liên quan, phải được duyệt trước khi dùng:** ĐX-18, ĐX-19, ĐX-20, ĐX-21, ĐX-22, ĐX-23, ĐX-24, ĐX-25, ĐX-26.

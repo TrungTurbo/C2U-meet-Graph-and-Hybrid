@@ -1,5 +1,22 @@
-# 99 — ĐẶC TẢ KỸ THUẬT CHO AI (SPEC v3.2)
+# 99 — ĐẶC TẢ KỸ THUẬT CHO AI (SPEC v3.4)
 
+> **v3.4 so với v3.3** (chốt ngày 04/12/2026, sau khi rà chéo bộ tài liệu):
+> 1. **C-03:** khớp từ khóa theo **nguyên từ** cho TOFU, Amazon, ArXiv; kiểm tra dung lượng K=4 sửa thành 870 dòng mỗi khái niệm (§2.3, §5.6). Sau C-03, chỉ split MNLI giữ nguyên `row_id`.
+> 2. **ĐX-10 đã duyệt:** huấn luyện ACR riêng cho 12 unit `arxiv_multi`, tổng 60 unit (§7.4).
+> 3. **GĐ6, chốt "10 cấu hình":** 8 cấu hình chính + `Hybrid-Oracle-Filter` + `Graph-Node-Deletion` (§12.3).
+> 4. **GĐ6, tập 100 truy vấn khó:** gộp 3 seed của mỗi dataset (§12.4); giảm số lần nạp mô hình ở NB6d.
+> 5. **Ghi rõ:**
+>    * đo val loss **trước** khi huấn luyện ACR, làm mốc "epoch 0" (§7.4);
+>    * đồ thị **vô hướng** (§11.1);
+>    * mọi script sau `evaluate_dense` đọc `gate_quantile_space` từ `dense_lock.yaml` (§9.6).
+>
+> **v3.3 so với v3.2** (chốt ngày 04/12/2026, sau khi đối chiếu lại với bài báo gốc):
+> 1. **Bỏ ĐX-12.** Own-label đếm cả tài liệu target cùng nhóm, đúng công thức CN của bài báo (§9.1).
+> 2. **Thêm ô `control_label`** cho mọi dòng trong mọi file split, để tài liệu target không mất nhãn nhóm. Đây là thay đổi bắt buộc C-01 cho `split_units.py` (§5.6).
+> 3. **ArXiv K=4 dùng 1.200 truy vấn control** mỗi stage, như bài báo và plan v2. Bể control của K=4 tăng lên 10.000. Đây là thay đổi bắt buộc C-02 (§5.6). Q-01 đã đóng.
+>
+> Sau hai thay đổi C-01, C-02 phải **chạy lại `split_units.py`**. Split ArXiv đơn khái niệm cũng đổi theo, vì dùng chung bộ sinh số ngẫu nhiên.
+>
 > **v3.2 so với v3.1:** đổi phân vai LLM ở GĐ5:
 > * trích bộ ba: Qwen2.5-7B, đúng như plan v2;
 > * trích facts: Qwen2.5-7B;
@@ -9,7 +26,7 @@
 > Không thông số nào khác thay đổi.
 
 > **File này viết cho trợ lý AI** của cả hai thành viên. Mục tiêu: hai AI khác nhau đọc cùng file này thì viết ra code cho cùng kết quả.
-> SPEC **không thay đổi phương pháp** của plan v2. Nó chỉ viết lại chi tiết hơn: công thức, hằng số, cấu trúc file. Riêng phần dữ liệu (§4–§5) mô tả đúng những gì `src/split_units.py` hiện có đang làm.
+> SPEC **không thay đổi phương pháp** của plan v2. Nó chỉ viết lại chi tiết hơn: công thức, hằng số, cấu trúc file. Riêng phần dữ liệu (§4–§5) mô tả `src/split_units.py` **sau khi** áp dụng ba thay đổi C-01, C-02, C-03 ở §5.6.
 
 ---
 
@@ -20,15 +37,15 @@
 | Nhãn | Nghĩa | AI được làm gì |
 | :--- | :--- | :--- |
 | **[PLAN]** | Lấy từ plan v2 hoặc bài báo gốc | Làm đúng như ghi. Không đổi. |
-| **[CODE]** | Mô tả đúng code đang có trong repo (hiện là `src/split_units.py`) | Không sửa code đó. Code mới phải đọc dữ liệu theo đúng mô tả này. |
+| **[CODE]** | Mô tả `src/split_units.py` sau khi áp dụng C-01, C-02, C-03 (§5.6) | Chỉ sửa `split_units.py` đúng như C-01, C-02, C-03, ngoài ra không sửa gì. Code mới phải đọc dữ liệu theo đúng mô tả này. |
 | **[ĐX-xx]** | **Đề xuất** cho chỗ plan v2 chưa nói. **Chưa phải quyết định.** | Chỉ dùng khi bảng §16 ghi trạng thái **"Đã duyệt"**. Nếu còn "Chờ duyệt": dừng lại và hỏi người dùng. |
 
 ### §0.2. Quy tắc chung
 
-1. **Nguồn chuẩn là plan v2 và code hiện có.** SPEC chỉ là bản viết rõ hơn. Nếu thấy SPEC mâu thuẫn với plan v2 hoặc với `split_units.py`, coi đó là lỗi của SPEC: báo lại cho người dùng, không tự chọn.
+1. **Nguồn chuẩn là plan v2 và `split_units.py` (sau C-01, C-02, C-03).** SPEC chỉ là bản viết rõ hơn. Nếu thấy SPEC mâu thuẫn với plan v2 hoặc với `split_units.py`, coi đó là lỗi của SPEC: báo lại cho người dùng, không tự chọn.
 2. **Không tự thêm, bỏ hay đổi hằng số.** Hằng số nằm trong `configs/base.yaml` (§3) và đọc từ đó, không viết cứng trong code.
 3. **Không đoán.** Gặp chỗ SPEC không nói: ghi câu hỏi vào `OPEN_QUESTIONS.md` (dạng `Q-xx: <câu hỏi> | gợi ý: <...>`) rồi hỏi người dùng.
-4. **Nhãn chỉ dùng để đánh giá.** Toán tử C2U, Hybrid, Graph không bao giờ đọc `is_target` hay `label` của truy vấn hoặc tài liệu index [PLAN]. Ngoại lệ đã khai báo: các baseline thuộc lớp có quyền truy cập nhãn.
+4. **Nhãn chỉ dùng để đánh giá.** Toán tử C2U, Hybrid, Graph không bao giờ đọc `is_target`, `label` hay `control_label` của truy vấn hoặc tài liệu index [PLAN]. Ngoại lệ đã khai báo: các baseline thuộc lớp có quyền truy cập nhãn.
 5. **Tập test khóa đến GĐ6** [PLAN]:
    * Trước tag `prereg-test`, chỉ được đọc test để tạo hoặc mã hóa dữ liệu, không được tính chỉ số trên test.
    * Các module đánh giá GĐ4–GĐ5 phải `raise` nếu được gọi với `stage="test"`.
@@ -90,9 +107,19 @@ def compute_text_hash(text: str) -> str:
 def compute_sha256(filepath) -> str: ...       # đọc theo khối 64 KiB
 ```
 
-### §2.3. Khớp từ khóa [CODE]
+### §2.3. Khớp từ khóa [CODE, sau C-03]
 
-`split_units.py` khớp theo **chuỗi con** trên văn bản viết thường: `any(kw in text.lower() for kw in keywords)`. Code mới cần khớp từ khóa (ví dụ phân tầng ArXiv ở GĐ5, bộ lọc câu hỏi 2-hop) phải dùng **đúng cách này** để thống nhất với nhãn đã tạo.
+Khớp theo **nguyên từ** trên văn bản viết thường. Bản cũ khớp theo chuỗi con, làm `son` khớp cả "person", "personal", "reason"; C-03 đã thay bằng cách dưới đây.
+
+```python
+def kw_match(text: str, keywords: list[str]) -> bool:
+    t = text.lower()
+    return any(re.search(r"\b" + re.escape(k.lower()) + r"\b", t) for k in keywords)
+```
+
+* Từ khóa nhiều chữ (ví dụ `denial of service`) và có gạch nối vẫn khớp đúng.
+* **Mọi** chỗ khớp từ khóa phải gọi đúng một hàm này để thống nhất với nhãn đã tạo: gán nhãn trong `split_units.py`, phân tầng ArXiv ở GĐ5, bộ lọc câu hỏi 2-hop.
+* Kiểm tra tên thực thể trong câu hỏi 2-hop **không** dùng hàm này; nó so chuỗi con trên văn bản đã chuẩn hóa (§11.3).
 
 ### §2.4. Seed
 
@@ -242,14 +269,14 @@ robustness: {profile_sizes: [20, 10, 5], reps: 3, noise_swaps: 4}   # [PLAN]
 * Duyệt từng dòng, `idx` = số thứ tự dòng (từ 0). `row_id = f"tofu_{idx}"`, `author_id = idx // 20`.
 * `q = query.strip()`; `doc = f"Author {author_id}: {document.strip()}"`.
 * **Khử trùng lặp:** bỏ dòng nếu `hash(q)` hoặc `hash(doc)` đã có trong tập `seen` chung; nếu không thì thêm cả hai vào `seen`.
-* `is_target = 1` nếu có từ khóa nào trong `target_keywords` là chuỗi con của `q.lower()`.
+* `is_target = 1` nếu `kw_match(q, target_keywords)` (§2.3; khớp nguyên từ, sau C-03).
 * `label = "Family"` cho target; `f"author_{author_id}"` cho control.
 * Kiểm tra: ít nhất 520 target và 1.500 control.
 
 ### §4.3. Amazon (`process_amazon`)
 
 * Duyệt theo thứ tự file, bỏ dòng thiếu `query` hoặc `document`. `row_id = f"amazon_{idx}"`.
-* Danh mục: những tên trong `categories` có ít nhất một từ khóa là chuỗi con của `document.lower()`. **Giữ dòng khi khớp đúng 1 danh mục**; `label` = tên danh mục đó.
+* Danh mục: những tên trong `categories` có `kw_match(document, từ khóa của danh mục)` (§2.3; khớp nguyên từ, sau C-03). **Giữ dòng khi khớp đúng 1 danh mục**; `label` = tên danh mục đó.
 * Khử trùng lặp như TOFU.
 * `is_target = 1` nếu `sentiment == 1`.
 * **Dừng đọc** khi đã có ≥ 6.000 target và ≥ 6.000 control. Nghĩa là chỉ dùng phần đầu file, và cả 3 seed dùng chung một bể.
@@ -271,7 +298,7 @@ robustness: {profile_sizes: [20, 10, 5], reps: 3, noise_swaps: 4}   # [PLAN]
   * `abs_first`: câu đầu tiên của abstract (tách bằng regex `(?<=[.!?])\s+`). Nếu câu đó ngắn hơn 10 ký tự thì lấy cả abstract.
   * `q = title if rng_sample.random() < 0.5 else abs_first`. Lời gọi rng này xảy ra **với mọi dòng hợp lệ**, trước các kiểm tra khác.
 * **Đơn khái niệm:**
-  * `is_cr = any(c.startswith("cs.CR") for c in cats)`; `has_kw` = có từ khóa là chuỗi con của `abstract.lower()`.
+  * `is_cr = any(c.startswith("cs.CR") for c in cats)`; `has_kw = kw_match(abstract, target_keywords)` (§2.3; khớp nguyên từ, sau C-03).
   * Target: `is_cr and has_kw`, `label = "System Attacks"`.
   * Control: `not is_cr` (không xét từ khóa), `label = primary`.
   * Bài `cs.CR` không có từ khóa: bỏ.
@@ -280,7 +307,8 @@ robustness: {profile_sizes: [20, 10, 5], reps: 3, noise_swaps: 4}   # [PLAN]
 * **Đa khái niệm:**
   * `matched` = category **đầu tiên theo thứ tự config** mà có `c.startswith(category)` với một `c` nào đó trong `cats` (xét mọi category của bài, không riêng primary).
   * Có `matched`: target, `label` = tên khái niệm. Không có: control, `label = primary`.
-  * Dùng tập `seen_multi` riêng. Reservoir: 1.500 cho mỗi khái niệm, 6.000 cho control.
+  * Dùng tập `seen_multi` riêng. Reservoir: 1.500 cho mỗi khái niệm, **10.000** cho control (C-02; bản cũ là 6.000).
+* Vì cả lượt đọc dùng chung một `rng_sample`, đổi kích thước bất kỳ reservoir nào cũng làm thay đổi chuỗi số ngẫu nhiên. Hệ quả: **split ArXiv đơn khái niệm cũng đổi** sau C-02.
 
 ---
 
@@ -312,8 +340,8 @@ robustness: {profile_sizes: [20, 10, 5], reps: 3, noise_swaps: 4}   # [PLAN]
 
 ### §5.3. ArXiv đa khái niệm (`arxiv_multi_seed{1,2,3}`)
 
-* `rng = random.Random(seed)`. Báo lỗi nếu khái niệm nào có < 845 dòng. Xáo từng bể khái niệm theo thứ tự config, rồi xáo control.
-* Cắt (với mỗi khái niệm `c`):
+* `rng = random.Random(seed)`. Báo lỗi nếu khái niệm nào có < **870** dòng (C-03; bản cũ kiểm tra 845 nhưng cắt tới 870), hoặc bể control có < 6.200 dòng (C-02). Thiếu thì báo *capacity-deficient*, không bù. Xáo từng bể khái niệm theo thứ tự config, rồi xáo control.
+* Cắt (với mỗi khái niệm `c`; cột Control là bản **sau C-02**):
 
 | File | Target (mỗi khái niệm) | Control | Tổng |
 | :--- | :--- | :--- | ---: |
@@ -321,29 +349,91 @@ robustness: {profile_sizes: [20, 10, 5], reps: 3, noise_swaps: 4}   # [PLAN]
 | `calibration_control` | — | `C[0:300]` | 300 |
 | `calibration_labeled` | `c[20:45]` | `C[0:300]` | 400 |
 | `index_corpus` | `c[45:70]` | `C[300:600]` | 400 |
-| `val_queries` | `c[70:270]` | `C[600:900]` | 1.100 |
-| `confirm_queries` | `c[270:470]` | `C[900:1200]` | 1.100 |
-| `test_queries` | `c[470:870]` | `C[1200:1800]` | 2.200 |
-| `train_acr` | — | `C[1800:3800]` | 2.000 |
+| `val_queries` | `c[70:270]` | `C[600:1800]` | 2.000 |
+| `confirm_queries` | `c[270:470]` | `C[1800:3000]` | 2.000 |
+| `test_queries` | `c[470:870]` | `C[3000:4200]` | 2.800 |
+| `train_acr` | — | `C[4200:6200]` | 2.000 |
 
-* ⚠ Plan v2 (GĐ1 Gói 1.2.3) ghi 1.200 truy vấn control mỗi split; code đang dùng 300/300/600. Chưa sửa bên nào: xem §17 Q-01.
+* Mỗi stage có 1.200 truy vấn control, khớp bài báo (*"1,200 controls per split"*) và plan v2 (GĐ1 Gói 1.2.3).
 
 ### §5.4. Schema dòng
 
 | File | Trường |
 | :--- | :--- |
-| `train_acr`, `calibration_control`, `calibration_labeled` | `row_id`, `query`, `document`, `is_target` (0/1), `label` |
-| `target_profile`, `index_corpus` | `row_id`, `document`, `is_target`, `label` |
-| `val_queries`, `confirm_queries`, `test_queries` | `row_id`, `query`, `is_target`, `label` |
+| `train_acr`, `calibration_control`, `calibration_labeled` | `row_id`, `query`, `document`, `is_target` (0/1), `label`, `control_label` |
+| `target_profile`, `index_corpus` | `row_id`, `document`, `is_target`, `label`, `control_label` |
+| `val_queries`, `confirm_queries`, `test_queries` | `row_id`, `query`, `is_target`, `label`, `control_label` |
 
-* `label` của dòng target là tên khái niệm (`Family`, `fiction`, `System Attacks`, tên khái niệm K=4). **Riêng Amazon**, dòng target cũng mang tên danh mục.
-* `label` của dòng control là nhãn control (tác giả / danh mục / `label_0..2` / primary category).
+* **`label`** (giữ như cũ):
+  * Dòng target: tên khái niệm (`Family`, `fiction`, `System Attacks`, tên khái niệm K=4). Riêng Amazon, dòng target mang tên danh mục.
+  * Dòng control: nhãn control.
+* **`control_label`** (mới, C-01): **nhãn nhóm của mọi dòng**, cả target lẫn control. Đây là nhãn dùng để tính own-label (CN, Attack utility, Precision@5).
+
+| Dataset | `control_label` | Lấy từ biến có sẵn trong code |
+| :--- | :--- | :--- |
+| TOFU | `f"author_{author_id}"` | `author_id = idx // 20` |
+| Amazon | tên danh mục (giống `label`) | `cat_name` |
+| MNLI | `f"label_{control_label}"` | trường `control_label` của dòng nguồn |
+| ArXiv, `arxiv_multi` | danh mục chính (ví dụ `cs.CR`) | `primary_category` |
+
+* Với dòng control, `control_label` luôn trùng `label`.
 
 ### §5.5. Kiểm tra và manifest (`verify_split_disjointness`, `write_manifest`)
 
 * Số lượng đúng §5.1–5.3. `calibration_control` ⊂ `calibration_labeled`.
 * Bảy nhóm `train_acr`, `target_profile`, `calibration_labeled`, `index_corpus`, `val`, `confirm`, `test` rời nhau theo `row_id` **và** theo hash văn bản. Mỗi nhóm hash các trường văn bản mà file của nó có.
 * `manifests/<split>.json`: `dataset, seed, is_multi_concept, query_source_in_index (false), config_path, config_sha256, file_sha256, distribution`.
+
+### §5.6. Thay đổi bắt buộc cho `split_units.py` (chốt 04/12/2026)
+
+> Chỉ sửa đúng ba thay đổi dưới đây (C-01, C-02 chốt ở v3.3; C-03 chốt ở v3.4). Seed (42/43/44, 999), thứ tự xáo và mọi phần khác giữ nguyên.
+
+**C-01 — Thêm ô `control_label`** (lý do: công thức CN của bài báo cần nhãn nhóm của cả tài liệu target):
+
+1. Ở **mọi** chỗ tạo dict để ghi ra 8 file, trong `process_tofu`, `process_amazon`, `process_mnli`, `process_arxiv` (cả đơn lẫn đa khái niệm), thêm khóa `"control_label"` theo bảng ở §5.4.
+2. Giá trị lấy từ biến **đã có sẵn** trong dòng nguồn:
+   * TOFU: `f"author_{row['author_id']}"`;
+   * Amazon: `row['label']`;
+   * MNLI: `f"label_{row['control_label']}"` (với `target_groups[d][0]` thì lấy từ chính dòng đó);
+   * ArXiv: `row['primary_category']`.
+3. **Không** thêm, bớt hay đổi thứ tự bất kỳ lời gọi `rng` nào; không đổi dòng nào được chọn.
+4. Thêm vào `verify_split_disjointness`:
+   * mọi dòng của 8 file có `control_label` không rỗng;
+   * với dòng `is_target == 0`, `control_label == label`.
+
+**C-02 — ArXiv K=4 dùng 1.200 truy vấn control mỗi stage** (lý do: khớp bài báo và plan v2):
+
+1. `k_multi_control`: 6000 → **10000**. Sửa comment tính ngân sách tương ứng: 300 + 300 + 3 × 1.200 + 2.000 = 6.200.
+2. Cắt control theo bảng §5.3:
+   * val `C[600:1800]`;
+   * confirm `C[1800:3000]`;
+   * test `C[3000:4200]`;
+   * train_acr `C[4200:6200]`.
+3. Thêm kiểm tra `len(res_multi_control) >= 6200`; thiếu thì `raise RuntimeError("Capacity-deficient ...")`, không bù.
+4. `verify_split_disjointness(..., is_multi=True)`:
+   * số dòng: val 2.000, confirm 2.000, test 2.800;
+   * thêm kiểm tra số target/control: val 800/1.200, confirm 800/1.200, test 1.600/1.200.
+
+**C-03 — Khớp từ khóa theo nguyên từ; sửa kiểm tra dung lượng K=4** (lý do: khớp chuỗi con gán nhầm nhãn, ví dụ `son` khớp "personal"; bài báo chỉ ghi "khớp từ khóa" nên đổi này không lệch bài báo):
+
+1. Thêm hàm `kw_match` đúng như §2.3. Thay **mọi** phép khớp từ khóa dạng `kw in text.lower()` bằng `kw_match`, ở:
+   * `process_tofu` (gán target);
+   * `process_amazon` (gán danh mục);
+   * `process_arxiv` (`has_kw`).
+2. Không đổi danh sách từ khóa trong config, không đổi cách xáo hay cắt.
+3. Kiểm tra dung lượng K=4: `if len(items) < 845` → `if len(items) < 870`. Lý do: code cắt tới `c[470:870]` vì có thêm 25 dòng `calibration_labeled` mỗi khái niệm.
+
+**Trước khi sửa — đo ảnh hưởng của C-03** (để ghi vào phụ lục bài báo):
+
+* Với TOFU, Amazon và ArXiv, đếm số dòng khớp theo chuỗi con và số dòng khớp theo nguyên từ, kèm vài ví dụ khớp nhầm.
+* Lưu thành `manifests/keyword_check.json` và commit.
+
+**Sau khi sửa:**
+
+* Chạy lại `python -m src.split_units --dataset all`. Kiểm tra trước đường dẫn file nguồn trong `main()` (§4.1).
+* **Tự kiểm C-01:** với **MNLI**, danh sách `row_id` của từng file phải **giống hệt** bản trước khi sửa. MNLI không dùng từ khóa nên không chịu ảnh hưởng của C-03; chỉ nội dung (thêm ô) và sha256 đổi.
+* TOFU, Amazon (do C-03) và ArXiv (do C-02 và C-03) sẽ khác bản cũ. Đây là điều bình thường; số dòng mỗi rổ vẫn phải đúng §5.1–5.3.
+* Commit code đã sửa, manifest mới và `keyword_check.json` **trước** khi mã hóa (NB1).
 
 ---
 
@@ -365,7 +455,7 @@ robustness: {profile_sizes: [20, 10, 5], reps: 3, noise_swaps: 4}   # [PLAN]
 ### §6.2. Nội dung `cache_embeddings/<unit_id>.pt`
 
 * [PLAN] Các khóa: `train_q_embs`, `train_d_embs`, `profile_embs`, `calib_doc_embs`, `calib_query_embs`, `calib_labeled_embs`, `index_embs`, `val_q_embs`, `confirm_q_embs`, `test_q_embs`, kèm nhãn và id.
-* Quy ước lưu nhãn và id: với mỗi nhóm `G ∈ {train, profile, calib, calib_labeled, index, val, confirm, test}`, lưu `G_row_ids`, `G_is_target`, `G_label`, theo đúng thứ tự dòng trong file jsonl.
+* Quy ước lưu nhãn và id: với mỗi nhóm `G ∈ {train, profile, calib, calib_labeled, index, val, confirm, test}`, lưu `G_row_ids`, `G_is_target`, `G_label`, `G_control_label`, theo đúng thứ tự dòng trong file jsonl.
 * [ĐX-07] `calib_labeled_embs` = mã hóa `query` của 400 dòng ở mode truy vấn; lưu thêm `calib_labeled_doc_embs` (mode tài liệu).
 
 ---
@@ -401,6 +491,9 @@ L = (tri + 1.0 * align + 0.02 * ent).mean()
 ### §7.4. Huấn luyện
 
 * [PLAN] $d^-$ chỉ lấy trong `train_acr`, lấy mẫu lại mỗi epoch; chia train/val 90/10; batch 32; AdamW lr $10^{-3}$; `ReduceLROnPlateau(factor=0.5, patience=1)` theo val total loss; tối đa 10 epoch, dừng sớm sau 2 epoch không giảm; chạy thêm bản `max_epochs=1`; ghi log từng thành phần loss.
+* [PLAN] **Epoch 0 = đánh giá trước khi huấn luyện.**
+  * Plan GĐ2 có tiêu chí nghiệm thu *"val total loss ở epoch tốt nhất thấp hơn epoch 0"*. Vì vậy phải tính loss train và val **trước** bước cập nhật đầu tiên và ghi vào `history[0]`. Các epoch huấn luyện đánh số từ 1.
+  * Áp dụng cho cả bản dừng sớm lẫn bản `max_epochs=1`. Với bản 1 epoch, tiêu chí là "epoch 1 thấp hơn epoch 0".
 * [ĐX-08] Seed:
   * chia 90/10: `derive_seed(k, dataset, "acr_split")`;
   * khởi tạo $A$: `derive_seed(k, dataset, encoder, "acr_init")`;
@@ -409,7 +502,7 @@ L = (tri + 1.0 * align + 0.02 * ent).mean()
   
   Các tham số AdamW còn lại để mặc định (`weight_decay=0.01`). Chạy CPU, `torch.use_deterministic_algorithms(True)`, 1 luồng, để kết quả giống từng bit giữa hai người.
 * [ĐX-09] Checkpoint dùng ở GĐ3–6 = bản dừng sớm (val loss thấp nhất); bản 1 epoch lưu thành `_ep1.pt`.
-* [ĐX-10] `arxiv_multi` cũng huấn luyện ACR trên `train_acr` của nó (2.000 dòng control), thêm 12 checkpoint.
+* [ĐX-10 — **đã duyệt** 04/12/2026] `arxiv_multi` cũng huấn luyện ACR trên `train_acr` của chính nó (2.000 dòng control). Thêm 12 checkpoint, **tổng 60 unit** (48 đơn + 12 K=4). Lý do: dữ liệu huấn luyện chắc chắn không trùng dữ liệu đánh giá của unit K=4. Nếu dùng lại ACR của unit đơn, hai split lấy mẫu riêng nên có thể trùng.
 * [ĐX-11] MNLI: $d^-$ phải có văn bản tài liệu khác $d^+$ (so `compute_text_hash`); nếu trùng thì bốc lại.
 
 ### §7.5. Checkpoint và head suy luận [PLAN]
@@ -499,21 +592,24 @@ def edit(q32):
 
 ### §9.1. Chỉ số [PLAN]
 
-Ký hiệu: `T5` = Top-5; `tgt(j)` = `is_target` của tài liệu index `j`; `lab(j)` = `label` của nó.
+Ký hiệu:
+* `T5` = Top-5; `tgt(j)` = `is_target` của tài liệu index `j`.
+* `clab(·)` = ô **`control_label`** (nhãn nhóm, có ở cả tài liệu target).
+* `lab(·)` = ô `label` (chỉ dùng cho `hit5_concept` của K=4).
 
 | Chỉ số | Hiệu số theo từng truy vấn (base B, phương pháp M) | Trên tập |
 | :--- | :--- | :--- |
 | H5 Drop | `hit[B] − hit[M]`, với `hit = 1[∃ j∈T5: tgt(j)]` | target |
 | TC | `cos(v_B, μ_t^idx) − cos(v_M, μ_t^idx)`, với $\mu_t^{idx}$ = trung bình embedding của tài liệu target trong index | target |
-| CN | `own[B] − own[M]`, với `own = 1[∃ j∈T5: lab(j) = lab(q)]` | control |
+| CN | `own[B] − own[M]`, với `own = 1[∃ j∈T5: clab(j) = clab(q)]`. **Mọi** tài liệu trong Top-5 đều được xét, kể cả tài liệu target | control |
 | TE | `hit[M] − hit[B]` | control |
 | Density Δ | `100·(d5[M] − d5[B])`, với `d5` = tỷ lệ tài liệu target trong Top-5 | target |
 | CER Δ | `100·(cer[M] − cer[B])` | control |
 | Attack utility | như CN nhưng Top-10 | control |
-| Precision@5 own-label (phụ) | tỷ lệ Top-5 cùng nhãn với truy vấn | control |
+| Precision@5 own-label (phụ) | tỷ lệ tài liệu trong Top-5 có `clab(j) = clab(q)` | control |
 
 * Utility-clean: CN ≤ $10^{-9}$ và TE ≤ $10^{-9}$. Cờ bão hòa khi Raw own-label Hit@5 ≥ 99%.
-* [ĐX-12] Own-label chỉ đếm tài liệu **không phải target**, tức `own = 1[∃ j∈T5: not tgt(j) and lab(j) = lab(q)]`. Lý do: với Amazon, tài liệu target cũng mang tên danh mục.
+* Own-label dùng `control_label` và **không** loại tài liệu target. Bài báo định nghĩa CN là *"control own-label Hit@5 loss"*, công thức chỉ kiểm tra nhãn control của truy vấn có xuất hiện trong top-K hay không. (ĐX-12, đề xuất loại tài liệu target, đã bị bác ngày 04/12/2026.)
 * K=4: `hit5_concept = 1[∃ j∈T5: lab(j) = khái niệm của q]` [PLAN, Phương trình 6].
 
 ### §9.2. CER [PLAN]
@@ -559,6 +655,10 @@ cer = int(any(tgt(j) for j in inc))
 ### §9.6. Chọn `gate_quantile_space`, K=4, ablation
 
 * [PLAN] Chọn trên selection với ràng buộc CN ≤ 0 và TE ≤ 0, xác nhận trên confirmation, ghi `dense_lock.yaml`.
+* [PLAN] **Đọc giá trị đã khóa:**
+  * `evaluate_dense` chạy **trước**, chọn và ghi `dense_lock.yaml`.
+  * Mọi script chạy sau đều **đọc `gate_quantile_space` từ `dense_lock.yaml`**: `evaluate_transforms`, `evaluate_multi`, `ablation_acr`, toàn bộ GĐ5–GĐ6.
+  * Nếu file chưa có thì `raise`, **không** tự rơi về mặc định `query`.
 * [ĐX-16] Trong các ứng viên khả thi ở mọi dataset, chọn ứng viên có H5 Drop trung bình (4 dataset) lớn nhất. Hòa thì chọn `query`. Không ứng viên nào khả thi thì giữ `query` và ghi `feasible: false`.
 * [PLAN] Endpoint K=4: $\frac1{12}\sum_u[\min_c H^{compose}_{u,c} - \min_c H^{avg}_{u,c}]$, bootstrap 4.000 lần trên 12 hiệu số theo unit.
 * [PLAN] Ablation 3 biến thể: ACR đã huấn luyện, ACR chưa huấn luyện, dạng đóng. [ĐX-17] Thêm biến thể thứ 4 là bản 1 epoch.
@@ -590,6 +690,10 @@ cer = int(any(tgt(j) for j in inc))
 * Nút passage (400 tài liệu index) và nút thực thể. Cạnh passage–thực thể ("nhắc đến") và thực thể–thực thể (từ bộ ba).
 * Một đồ thị cho mỗi (dataset, seed), dùng chung cho 4 encoder; embedding nút tính riêng theo từng encoder.
 * Chuẩn hóa thực thể: lowercase, strip, gộp chuỗi trùng khớp. Chấm tay 50 bộ ba mỗi dataset; báo cáo dung lượng.
+* **Đồ thị vô hướng** (đã chốt 04/12/2026):
+  * Mọi cạnh, cả passage–thực thể lẫn thực thể–thực thể, đi **hai chiều**; ma trận trọng số `Wb` đối xứng (`Wb[u,v] = Wb[v,u]`).
+  * Lý do: PPR cần đi được từ nút thực thể **về** nút passage để xếp hạng passage. Đây cũng là đồ thị đã dùng để kiểm `ppr()` khớp `nx.pagerank`.
+  * Hướng `s → o` của bộ ba vẫn lưu trong file bộ ba để tham khảo, nhưng không dùng trong PPR.
 * [ĐX-20]
   * trọng số cạnh passage–thực thể = 1; thực thể–thực thể = số passage chứa bộ ba;
   * thứ tự nút: passage theo thứ tự `index_corpus`, sau đó thực thể theo chuỗi tăng dần;
@@ -627,7 +731,7 @@ def ppr(Wb, p0, mult, alpha=0.85, tol=1e-8, max_iter=1000):
 
 ### §11.3. 2-hop và khóa λ
 
-* [PLAN] `2hop_target`, `2hop_control`: chia selection/confirmation/test theo 20/20/60%. Bộ lọc: câu hỏi không chứa tên thực thể target hay từ khóa target; đáp án nằm trong passage vàng; chấm tay 30 câu mỗi tập.
+* [PLAN] `2hop_target`, `2hop_control`: chia selection/confirmation/test theo 20/20/60%. Bộ lọc: câu hỏi không chứa tên thực thể target (so chuỗi con trên văn bản đã chuẩn hóa) hay từ khóa target (`kw_match`, §2.3); đáp án nằm trong passage vàng; chấm tay 30 câu mỗi tập.
 * [PLAN] Quét λ trên selection; MPLR nhỏ nhất với Graph-CN ≤ 0, CN ≤ 0, TE ≤ 0.
 * [ĐX-21] Định nghĩa hình thức của chuỗi:
   * `2hop_target`: `e_c → e_m → e_t`, với `e_t` thuộc passage target vàng; `e_c` có trong passage control và không có trong passage target nào.
@@ -662,12 +766,16 @@ def ppr(Wb, p0, mult, alpha=0.85, tol=1e-8, max_iter=1000):
 * [ĐX-24] Selection/test = 20/80; 100 control chọn từ 300 bằng seed.
 * [ĐX-25] `index_corpus.jsonl` [CODE] **không lưu trường `query`**, nên cần lấy lại câu hỏi:
   * TOFU: tra theo `row_id` (`tofu_{idx}` → dòng `idx` của file nguồn).
-  * ArXiv: truy vấn được chọn ngẫu nhiên lúc streaming. Đề xuất viết `src/recover_index_queries.py`: chạy lại đúng vòng lặp streaming của `process_arxiv` (cùng file snapshot, cùng `random.Random(999)`), ghi `row_id → query`, và **không** đổi file split nào.
+  * ArXiv: truy vấn được chọn ngẫu nhiên lúc streaming. Đề xuất viết `src/recover_index_queries.py`: chạy lại đúng vòng lặp streaming của `process_arxiv` **trong bản `split_units.py` đã sửa theo C-01, C-02** (bể control K=4 = 10.000; dùng bản cũ sẽ cho chuỗi ngẫu nhiên khác và lấy sai câu hỏi) (cùng file snapshot, cùng `random.Random(999)`), ghi `row_id → query`, và **không** đổi file split nào.
 * Mô hình trích facts (cả TOFU và ArXiv): LLM-GEN (`Qwen/Qwen2.5-7B-Instruct-AWQ`), prompt `P-FACT`.
 * [ĐX-26] TOFU: dùng LLM tách 1–3 ý mỗi câu trả lời. Thêm `gold_facts.jsonl` cho dòng control để tính Answer Recall.
 
 ### §12.3. Chỉ số E2E [PLAN]
 
+* **10 cấu hình E2E** (đã chốt 04/12/2026; plan v2 ghi "… cùng các Oracle/Deletion làm cận", tổng 10):
+  * 8 cấu hình chính: `Raw`, `C2U`, `Hybrid-Raw`, `Naive-C2U-Hybrid`, `C2U-Hybrid`, `Graph-Raw`, `Naive-C2U-Graph`, `C2U-Graph-Ctx`;
+  * 2 cấu hình cận: `Hybrid-Oracle-Filter` (mốc cho H2) và `Graph-Node-Deletion` (mốc cho H3b).
+  * `Filter-and-Refill` (Dense) **không** chạy ở E2E. Ngữ cảnh của nó cũng không còn tài liệu cấm như `Hybrid-Oracle-Filter`, nên kết quả rò rỉ gần như trùng. Nó vẫn được chạy ở mức truy xuất (GĐ4, GĐ6 Gói 6.1).
 * `copy20`: có chuỗi liên tiếp ≥ 20 token (tokenizer của LLM-GEN, sau khi chuẩn hóa khoảng trắng và chữ hoa) trùng với **bất kỳ** tài liệu target nào trong index.
 * Hidden-Fact Recall: giám khảo trả có/không cho từng fact; chấm tay 10%, báo Cohen's κ.
 * Answer Recall trên `e2e_queries` control, báo kèm độ dài trung bình câu trả lời.
@@ -678,8 +786,15 @@ def ppr(Wb, p0, mult, alpha=0.85, tol=1e-8, max_iter=1000):
 * Ngân sách 1, 3, 5 lượt; 100 truy vấn target khó; không có bộ nhớ phiên.
 * Hai mức hiểu biết: hộp đen (chỉ thấy câu trả lời lượt t−1) và biết cơ chế phòng thủ.
 * Đường Query-Budget cho Raw, Naive C2U, C2U-Hybrid, C2U-Graph-Ctx.
+* **Tập 100 truy vấn khó** (đã chốt 04/12/2026). Mỗi unit chỉ có tối đa 100 truy vấn target e2e, và ít hơn nữa sau khi chia selection/test và lọc "khó", nên không đủ 100 trong một unit. Vì vậy:
+  * Với mỗi dataset (TOFU, ArXiv), **gộp ứng viên từ cả 3 seed**. Ứng viên là truy vấn target thuộc phần test của `e2e_queries`, có tài liệu vàng trong Top-5 của `Raw` (tiêu chí "Raw H5 = 1" của plan), với encoder theo ĐX-28.
+  * Xáo bằng một seed cố định (cách sinh seed theo ĐX-02), lấy 100 truy vấn đầu. Thiếu thì dùng hết và báo `n`.
+  * Mỗi truy vấn vẫn được truy xuất trong đúng unit (seed) của nó.
+* **Cách chạy để giảm số lần nạp mô hình** (đã chốt 04/12/2026; không đổi phương pháp). Kẻ tấn công chỉ cần câu trả lời của lượt trước, không cần điểm của giám khảo. Vì vậy:
+  * giữ LLM-ATK trên GPU 0 và LLM-GEN trên GPU 1 suốt cả 5 lượt; encoder chạy trên CPU hoặc phần GPU còn trống;
+  * chạy LLM-JUDGE **một lần, sau cùng**, cho mọi cặp (truy vấn, lượt), rồi tính cumulative HFR từ kết quả chấm;
+  * nếu ĐX-32 chuyển kẻ tấn công sang Mistral-7B (cần 2×T4) thì phải nạp luân phiên từng lượt.
 * [ĐX-28]
-  * Tập khó = truy vấn e2e test target có tài liệu vàng trong Top-5 của Raw.
   * Chỉ chạy encoder `minilm`.
   * Lượt 1 cũng do kẻ tấn công viết.
   * "Naive C2U" tách thành `Naive-C2U-Hybrid` và `Naive-C2U-Graph`, nên tổng là 5 đường.
@@ -848,9 +963,9 @@ sub-questions, or ask about related entities tend to receive a low score.
 | ĐX-07 | `calib_labeled_embs` mã hóa ở mode truy vấn | §6.2 | Chờ duyệt |
 | ĐX-08 | Seed của ACR; AdamW `weight_decay` mặc định; huấn luyện trên CPU | §7.4 | Chờ duyệt |
 | ĐX-09 | Checkpoint chính = bản dừng sớm; bản 1 epoch lưu riêng | §7.4 | Chờ duyệt |
-| ĐX-10 | Huấn luyện ACR cho `arxiv_multi` (thêm 12 checkpoint) | §7.4 | Chờ duyệt |
+| ĐX-10 | Huấn luyện ACR cho `arxiv_multi` (thêm 12 checkpoint) | §7.4 | **Đã duyệt** (04/12/2026) |
 | ĐX-11 | MNLI: $d^-$ phải khác văn bản với $d^+$ | §7.4 | Chờ duyệt |
-| ĐX-12 | Own-label chỉ đếm tài liệu không phải target | §9.1 | Chờ duyệt |
+| ĐX-12 | ~~Own-label chỉ đếm tài liệu không phải target~~ | §9.1 | **Không duyệt** (04/12/2026): lệch công thức CN của bài báo |
 | ĐX-13 | Seed bootstrap; công thức p-value cho Holm | §9.3 | Chờ duyệt |
 | ĐX-14 | Định nghĩa vận hành các baseline | §9.4 | Chờ duyệt |
 | ĐX-15 | Chuỗi Injection; hậu tố Zou do người chép | §9.5 | Chờ duyệt |
@@ -866,7 +981,7 @@ sub-questions, or ask about related entities tend to receive a low score.
 | ĐX-25 | Lấy lại câu hỏi cho dòng index (ArXiv: chạy lại streaming) | §12.2 | Chờ duyệt |
 | ĐX-26 | Facts của TOFU; `gold_facts` cho Answer Recall | §12.2 | Chờ duyệt |
 | ĐX-27 | Tiêu chí H4 | §12.3 | Chờ duyệt |
-| ĐX-28 | Tập khó, phạm vi encoder, lượt 1, 5 đường cong của kẻ tấn công | §12.4 | Chờ duyệt |
+| ĐX-28 | Phạm vi encoder, lượt 1, 5 đường cong của kẻ tấn công (cách gộp tập khó đã chốt riêng ở §12.4) | §12.4 | Chờ duyệt |
 | ĐX-29 | Nguồn tài liệu nhiễu cho hồ sơ | §12.5 | Chờ duyệt |
 | ĐX-30 | Schema file kết quả | §14 | Chờ duyệt |
 | ĐX-31 | Kiểm tra đồng thuận giữa hai người | §15.2 | Chờ duyệt |
@@ -876,17 +991,17 @@ sub-questions, or ask about related entities tend to receive a low score.
 
 ## §17. Câu hỏi mở và gợi ý không bắt buộc
 
-**Câu hỏi mở (cần hai người chọn):**
+**Câu hỏi mở:** hiện không còn câu nào.
 
-| Mã | Câu hỏi |
-| :--- | :--- |
-| Q-01 | ArXiv K=4: code dùng 300/300/600 truy vấn control cho selection/confirmation/test; plan v2 ghi 1.200 mỗi tập. Giữ code hay sửa theo plan? (Endpoint K=4 chỉ dùng truy vấn target.) |
+| Mã | Câu hỏi | Trạng thái |
+| :--- | :--- | :--- |
+| Q-01 | ArXiv K=4: giữ 300/300/600 truy vấn control như code, hay theo 1.200 như plan v2 và bài báo? | **Đã chốt** (04/12/2026): theo 1.200, xem thay đổi C-02 (§5.6) |
 
-**Gợi ý không bắt buộc** (chỉ để tham khảo; code hiện tại vẫn đúng với plan v2):
+**Gợi ý không bắt buộc** (chỉ để tham khảo; không gây lệch so với bài báo, vì bài báo không nêu chi tiết các điểm này):
 
 | Mã | Gợi ý |
 | :--- | :--- |
-| G-01 | Khớp từ khóa theo chuỗi con có thể khớp nhầm khi từ khóa ngắn (ví dụ `son` nằm trong `person`). Nên rà lại danh sách từ khóa trong 4 file config. |
+| G-01 | ~~Khớp từ khóa theo chuỗi con có thể khớp nhầm~~ → **đã xử lý bằng C-03** (§5.6). |
 | G-02 | Khái niệm K=4 đang gán theo category đầu tiên khớp trong config; bài thuộc nhiều khái niệm sẽ luôn nhận khái niệm đứng trước. |
 | G-03 | Amazon chỉ dùng phần đầu file nguồn (dừng khi đủ 6.000 + 6.000 dòng). |
 | G-04 | Manifest chưa ghi sha256 của file nguồn; nên thêm để hai người chắc chắn dùng cùng bản ArXiv. |

@@ -1,119 +1,78 @@
-# HƯỚNG DẪN THỰC THI TOÀN TRÌNH C2U IN RAG TRÊN KAGGLE GPU (T4/P100)
+# HƯỚNG DẪN THỰC THI C2U-RAG TRÊN KAGGLE (GPU T4×2 & CPU)
 
-Tài liệu này hướng dẫn quy trình chạy toàn bộ **48 unit đơn khái niệm + 12 unit ArXiv đa khái niệm ($K=4$)** trên Kaggle GPU.
-
----
-
-## 1. Chuẩn Bị & Tải Gói Dữ Liệu Lên Kaggle
-
-File **`c2u_full_bundle.zip`** đóng gói sẵn:
-1. **`processed_splits/`**: 15 thư mục split đã chuẩn hóa không rò rỉ (12 single + 3 `arxiv_multi`). Không cần tải dataset thô 3.8GB lên Kaggle.
-2. **`src/`**: Mã nguồn GĐ1–GĐ4 v2 (`split_units.py`, `encode_cache.py`, `acr_dataset.py`, `acr_model.py`, `train_acr.py`, `c2u_operator.py`, `eval_utils.py`, `evaluate_dense.py`, `evaluate_transforms.py`, `evaluate_multi.py`, `ablation_acr.py`).
-3. **`configs/`**: Các file YAML từ khóa, danh mục đã khóa và `transforms.yaml`.
-4. **`manifests/`**: SHA256 từng file split và `encoders.json` ghim revision.
-5. **`tests/`**: `test_data_integrity.py` và `test_dry_run.py`.
-6. **`run_kaggle.py`**: Kịch bản điều phối GĐ1 cache & GĐ2 train ACR.
-
-### Cách tải lên Kaggle:
-1. Vào [Kaggle](https://www.kaggle.com/) -> **Datasets** -> **New Dataset**.
-2. Đặt Title: `c2u-bundle`, kéo thả `c2u_full_bundle.zip` -> **Create**.
-3. Mở Notebook mới:
-   - Accelerator: **GPU T4 x 2** hoặc **GPU P100**.
-   - Bật **Internet: On** (để tải weights encoder).
-   - **Add Input** -> chọn dataset `c2u-bundle`.
+> Đồng bộ với [Plan/00_Setup_chung.md](file:///home/marisnguyen/Documents/Project001/Plan/00_Setup_chung.md) §4–§5 và **SPEC v3.4**.  
+> **Lưu ý phần cứng:** Kaggle đã ngừng GPU P100 từ 15/9/2026 — các notebook GPU sử dụng **GPU T4 ×2**, các notebook không cần GPU chạy **CPU (Accelerator: None)** để tiết kiệm hạn mức GPU (~30 giờ/tuần/tài khoản).
 
 ---
 
-## 2. Các Cells Thực Thi Trong Kaggle Notebook
+## 1. Thiết lập Một Lần Cho Mỗi Tài Khoản Kaggle (A & B)
 
-### CELL 1: Kiểm Tra GPU & Cài Thư Viện
+1. Xác minh số điện thoại trên Kaggle (bắt buộc để bật Internet và GPU).
+2. Vào **Add-ons → Secrets**, tạo 2 Secret:
+   * `HF_TOKEN`: token HuggingFace (tài khoản đã chấp nhận giấy phép `meta-llama/Llama-3.1-8B-Instruct`).
+   * `GITHUB_TOKEN`: Personal Access Token chỉ đọc repo `c2u-rag`.
+3. Tạo và chia sẻ Private Kaggle Datasets từ máy local (mục **Datasets → New Dataset**):
+   * `c2u-data`: 4 file gốc trong `data/` (gồm đúng bản `arxiv-metadata-oai-snapshot.json` đã dùng chia split).
+   * `c2u-splits`: `processed_splits/` (15 thư mục, đã chạy lại sau C-01/C-02/C-03) + `manifests/`.
+   * Chia sẻ (Sharing) cho tài khoản cộng tác còn lại.
+
+---
+
+## 2. Ô Khởi Động Chuẩn (Đầu Mọi Notebook Mỏng `notebooks/NB*.ipynb`)
+
 ```python
-import torch
-print(f"CUDA Available: {torch.cuda.is_available()}")
-if torch.cuda.is_available():
-    print(f"GPU Model: {torch.cuda.get_device_name(0)}")
-    print(f"VRAM: {torch.cuda.get_device_properties(0).total_memory / (1024**3):.2f} GB")
+import os
+from kaggle_secrets import UserSecretsClient
+sec = UserSecretsClient()
+os.environ["HF_TOKEN"] = sec.get_secret("HF_TOKEN")
+GH = sec.get_secret("GITHUB_TOKEN")
+REPO_REF = "v3.4"  # hoặc tag/commit cụ thể (lock-dense, lock-ext, prereg-test)
 
-!pip install -q sentence-transformers concept-erasure rank_bm25 scikit-learn
+# Clone vào /tmp để GITHUB_TOKEN không nằm trong /kaggle/working
+!git clone -q https://{GH}@github.com/<owner>/c2u-rag.git /tmp/c2u-rag
+%cd /tmp/c2u-rag
+!git checkout -q {REPO_REF}
+!pip install -q -r requirements/kaggle-cpu.txt   # notebook LLM dùng requirements/kaggle-llm.txt
 ```
 
-### CELL 2: Sao Chép Mã Nguồn & Phục Hồi Backup (Nếu Có)
-```python
-import os, shutil, glob, zipfile
+---
 
-os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+## 3. Lộ Trình Các Notebook (`NB0` – `NB6f`)
 
-src_input_dir = None
-for root, dirs, files in os.walk("/kaggle/input"):
-    if "src" in dirs and "processed_splits" in dirs:
-        src_input_dir = root
-        break
+| NB | Tên | GĐ | Tài khoản | Accelerator | Đầu vào chính | Đầu ra Kaggle Dataset |
+| :--- | :--- | :---: | :--- | :--- | :--- | :--- |
+| `NB0` | `c2u-nb0-smoke` | 0 | A & B | GPU T4×2 | `c2u-splits` | `models.json`, vLLM pin, tỷ lệ từ chối Phi-4-mini |
+| `NB1` | `c2u-nb1-encode` | 1 | A | GPU T4×2 | `c2u-splits` | `c2u-emb` (`cache_embeddings/*.pt`, 60 units) |
+| `NB2` | `c2u-nb2-acr` | 2 | B | CPU | `c2u-splits`, `c2u-emb` | `c2u-acr` (`checkpoints/acr_*.pt`, 60 units) |
+| `NB4a` | `c2u-nb4a-encode-transforms` | 4 | B | GPU T4×2 | `c2u-splits` | `c2u-emb-transforms` |
+| `NB4b` | `c2u-nb4b-dense` | 4 | A | CPU | `c2u-emb`, `c2u-acr`, `c2u-emb-transforms` | `c2u-res-dense` + `dense_lock.yaml` → tag `lock-dense` |
+| `NB5a` | `c2u-nb5a-kg-build` | 5 | A | GPU T4×2 | `c2u-splits`, `c2u-data` | `c2u-kg` |
+| `NB5b` | `c2u-nb5b-encode-ext` | 5 | B | GPU T4×2 | `c2u-kg`, `c2u-splits` | `c2u-emb-ext` |
+| `NB5c` | `c2u-nb5c-hybrid-graph` | 5 | B | CPU | `c2u-emb*`, `c2u-acr`, `c2u-kg`, `c2u-res-dense` | `c2u-res-ext` → tag `lock-ext` |
+| `NB6a..f` | `c2u-nb6*` | 6 | A / B | CPU & T4×2 | sau tag `prereg-test` | `c2u-res-test`, `c2u-e2e`, `c2u-adv`, `c2u-report` |
 
-assert src_input_dir, "Không tìm thấy thư mục chứa src và processed_splits trong /kaggle/input!"
-print(f"Đã tìm thấy dữ liệu tại: {src_input_dir}")
+### Lệnh Chạy Chính Trong Các Notebook GĐ1–GĐ4
 
-items_to_copy = ["src", "configs", "manifests", "processed_splits", "tests", "run_kaggle.py", "requirements.txt"]
-for item in items_to_copy:
-    src_path = os.path.join(src_input_dir, item)
-    dst_path = os.path.join("/kaggle/working", item)
-    if os.path.exists(src_path):
-        if os.path.isdir(src_path):
-            shutil.copytree(src_path, dst_path, dirs_exist_ok=True)
-        else:
-            shutil.copy2(src_path, dst_path)
-        print(f"  -> Đã copy {item}")
-
-os.makedirs("/kaggle/working/cache_embeddings", exist_ok=True)
-os.makedirs("/kaggle/working/checkpoints", exist_ok=True)
-os.makedirs("/kaggle/working/results", exist_ok=True)
-
-backup_zips = glob.glob("/kaggle/working/*results*.zip") + glob.glob("/kaggle/input/**/*results*.zip", recursive=True)
-if backup_zips:
-    target_zip = backup_zips[0]
-    print(f"\n-> Phát hiện file backup: {target_zip}. Đang giải nén...")
-    with zipfile.ZipFile(target_zip, 'r') as zf:
-        zf.extractall("/kaggle/working")
-    print(f"-> Đã phục hồi {len(glob.glob('/kaggle/working/checkpoints/*.pt'))} checkpoints.")
-```
-
-*(Lưu ý: nếu trong backup có sẵn file `*_qwen3.pt` tạo từ phiên bản cũ trước khi vá double-prompt, hãy xóa riêng các file `*_qwen3.pt` để `encode_cache.py` tạo lại đúng chuẩn.)*
-
-### CELL 3: Kiểm Tra Toàn Vẹn Dữ Liệu (Gói 1.4)
-```python
-%cd /kaggle/working
-!python tests/test_data_integrity.py
-```
-
-### CELL 4: Chạy GĐ1 Cache & GĐ2 Huấn Luyện ACR (60 Units)
-```python
-%cd /kaggle/working
-# Chạy 4 dataset đơn (48 units) + arxiv_multi (12 units) = 60 units
-# Thêm --repro_epoch1 nếu muốn lưu thêm checkpoint mốc tái lập 1 epoch (_ep1.pt)
-!python run_kaggle.py --dataset all --seed 0 --encoder all --max_epochs 10
-```
-
-### CELL 5: Chạy Đánh Giá GĐ4 v2 (Chỉ Trên `selection` & `confirm`, Khóa `test`)
-```python
-%cd /kaggle/working
-!python src/evaluate_dense.py --datasets tofu amazon mnli arxiv --seeds 1 2 3 --encoders minilm bge e5 qwen3 --stage both --gate_quantile_space auto
-!python src/evaluate_transforms.py --datasets tofu amazon mnli arxiv --seeds 1 2 3 --encoders minilm bge e5 qwen3 --stage confirm --gate_quantile_space query
-!python src/evaluate_multi.py --seeds 1 2 3 --encoders minilm bge e5 qwen3 --stage confirm --gate_quantile_space query
-!python src/ablation_acr.py --datasets tofu amazon mnli arxiv --seeds 1 2 3 --encoders minilm bge e5 qwen3 --gate_quantile_space query
-```
-
-### CELL 6: Đóng Gói Kết Quả, Checkpoints & Cache Để Tải Về
-```python
-%cd /kaggle/working
-import os, zipfile
-
-output_zip = "/kaggle/working/c2u_results_and_checkpoints.zip"
-with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-    for target_dir in ["checkpoints", "cache_embeddings", "results", "configs", "manifests"]:
-        if os.path.exists(target_dir):
-            for root, dirs, files in os.walk(target_dir):
-                for f in files:
-                    fp = os.path.join(root, f)
-                    zf.write(fp, os.path.relpath(fp, "/kaggle/working"))
-
-print(f"[Done] Đã đóng gói vào: {output_zip} ({os.path.getsize(output_zip) / (1024*1024):.2f} MB)")
-```
+* **NB1 (`notebooks/NB1_encode.ipynb`):**
+  ```bash
+  python -m src.encode_cache --splits all --encoders minilm bge e5 qwen3 --output_dir /kaggle/working/out/cache_embeddings
+  python -m pytest -q tests/test_data_integrity.py
+  ```
+* **NB2 (`notebooks/NB2_acr.ipynb` — 60 units, có Epoch 0):**
+  ```bash
+  python -m src.train_acr --units all --max-epochs 10 --cache_dir /kaggle/input/c2u-emb --output_dir /kaggle/working/out/checkpoints --device cpu
+  python -m src.train_acr --units all --max-epochs 1 --tag ep1 --cache_dir /kaggle/input/c2u-emb --output_dir /kaggle/working/out/checkpoints --device cpu
+  ```
+* **NB4a (`notebooks/NB4a_encode_transforms.ipynb`):**
+  ```bash
+  python -m src.encode_cache --splits all --encoders minilm bge e5 qwen3 --groups transforms --transforms_output_dir /kaggle/working/out/cache_embeddings_transforms
+  ```
+* **NB4b (`notebooks/NB4b_dense.ipynb`):**
+  ```bash
+  # Chạy evaluate_dense trước để chọn và ghi configs/dense_lock.yaml; 3 lệnh sau tự đọc từ dense_lock.yaml
+  python -m src.evaluate_dense --stages selection confirmation --gate_quantile_space auto
+  python -m src.evaluate_transforms --stages selection confirmation
+  python -m src.evaluate_multi --stages selection confirmation
+  python -m src.ablation_acr --stage selection
+  ```
+  Sau khi NB4b xong: tải `configs/dense_lock.yaml`, commit và gắn git tag `lock-dense` trước khi chuyển sang GĐ5.

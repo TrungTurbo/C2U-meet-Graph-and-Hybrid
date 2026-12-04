@@ -21,15 +21,19 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from acr_model import get_dictionary_size_N
-from c2u_operator import C2UOperator, _compute_kq_from_angle
-from eval_utils import (
+from c2u_core import C2UOperator, _compute_kq_from_angle, _trust_region_bisection
+from retrieval import (
     resolve_cache_path,
     resolve_ckpt_path,
     load_acr_weights,
+    load_locked_gate_quantile_space,
+    normalize_stage_name,
     get_stage_data,
+    get_stage_control_labels,
+    get_index_control_labels,
     dense_topk_indices,
-    compute_per_query_metrics,
 )
+from metrics import compute_per_query_metrics
 
 
 def main():
@@ -37,12 +41,16 @@ def main():
     parser.add_argument("--datasets", nargs="+", default=["tofu", "amazon", "mnli", "arxiv"])
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 2, 3])
     parser.add_argument("--encoders", nargs="+", default=["minilm", "bge", "e5", "qwen3"])
-    parser.add_argument("--gate_quantile_space", type=str, default="query", choices=["query", "doc"])
+    parser.add_argument("--stage", type=str, default="selection", choices=["selection", "confirm", "confirmation"])
+    parser.add_argument("--lock_path", type=str, default="configs/dense_lock.yaml")
+    parser.add_argument("--gate_quantile_space", type=str, default=None, choices=["query", "doc"])
     parser.add_argument("--cache_dir", type=str, default="cache_embeddings")
     parser.add_argument("--ckpt_dir", type=str, default="checkpoints")
     parser.add_argument("--output_dir", type=str, default="results")
     args = parser.parse_args()
 
+    norm_stage = normalize_stage_name(args.stage, allow_test=False)
+    gate_space = args.gate_quantile_space or load_locked_gate_quantile_space(args.lock_path)
     os.makedirs(args.output_dir, exist_ok=True)
     rows = []
 
@@ -56,10 +64,12 @@ def main():
                     continue
 
                 data = torch.load(c_path, map_location="cpu", weights_only=False)
-                q_embs, q_t, q_lbl, _ = get_stage_data(data, "selection")
+                q_embs, q_t, q_lbl, _ = get_stage_data(data, norm_stage)
+                q_clbl = get_stage_control_labels(data, norm_stage)
                 idx_embs = data["index_embs"].float()
                 idx_t = data["index_is_target"].long()
                 idx_lbl = list(data["index_labels"])
+                idx_clbl = get_index_control_labels(data)
 
                 A_tr, W_tr, tau = load_acr_weights(k_path, device="cpu")
                 d = idx_embs.shape[1]
@@ -73,32 +83,41 @@ def main():
                                     calibration_control_embs=data["calib_doc_embs"],
                                     calibration_query_embs=data["calib_query_embs"],
                                     W=W_tr, tau=tau, beta=1.0,
-                                    gate_quantile_space=args.gate_quantile_space)
+                                    gate_quantile_space=gate_space)
                 op_un = C2UOperator(A=A_un, target_profile_embs=data["profile_embs"],
                                     calibration_control_embs=data["calib_doc_embs"],
                                     calibration_query_embs=data["calib_query_embs"],
                                     W=W_un, tau=tau, beta=1.0,
-                                    gate_quantile_space=args.gate_quantile_space)
+                                    gate_quantile_space=gate_space)
 
                 res_tr = op_tr.edit_query_detailed(q_embs)
                 res_un = op_un.edit_query_detailed(q_embs)
 
-                # Dạng đóng trực tiếp với hướng g thuần (không đi qua A' và W)
-                g = op_tr.profile.g
-                s_gate = op_tr.profile.gate_fn(q_embs)
-                k_q = _compute_kq_from_angle(q_embs, g, op_tr.theta_req_factor * s_gate, eps_plane=op_tr.eps_plane)
-                q_norm = F.normalize(q_embs, dim=-1)
-                q_cf = q_norm.clone()
-                act = (s_gate > 0) & (res_tr.eta > 0)
-                if act.any():
-                    q_cf[act] = F.normalize(q_norm[act] + res_tr.eta[act].unsqueeze(-1) * k_q[act].unsqueeze(-1) * g.unsqueeze(0), dim=-1)
+                # Dạng đóng trực tiếp với hướng g thuần (tự chạy trust-region bisection độc lập)
+                g64 = op_tr.profile.g.to(torch.float64)
+                s_gate64 = op_tr.profile.gate_from_z(op_tr.profile.compute_z(q_embs))
+                k_q64 = _compute_kq_from_angle(q_embs, g64, op_tr.theta_req_factor * s_gate64, eps_plane=op_tr.eps_plane)
+                delta_cf64 = k_q64.unsqueeze(-1) * g64.unsqueeze(0)
+                q_cf, _, _, _ = _trust_region_bisection(
+                    q_orig_f32=q_embs.float(),
+                    delta_f64=delta_cf64,
+                    is_gate_off=(s_gate64 <= 0.0),
+                    trust_cos_thresh=op_tr.trust_cos_thresh,
+                    n_bisect=30,
+                )
 
-                raw_met = compute_per_query_metrics(dense_topk_indices(q_embs, idx_embs, 10), q_embs, idx_embs, idx_t, idx_lbl, q_t, q_lbl)
+                raw_met = compute_per_query_metrics(
+                    dense_topk_indices(q_embs, idx_embs, 10), q_embs, idx_embs, idx_t, idx_lbl, q_t, q_lbl,
+                    index_control_labels=idx_clbl, q_control_labels=q_clbl,
+                )
                 diff_tr_un = (res_tr.q_edited - res_un.q_edited).abs().max().item()
                 diff_tr_cf = (res_tr.q_edited - q_cf).abs().max().item()
 
                 for name, q_var in [("ACR-Trained", res_tr.q_edited), ("ACR-Untrained", res_un.q_edited), ("Closed-Form", q_cf)]:
-                    met = compute_per_query_metrics(dense_topk_indices(q_var, idx_embs, 10), q_var, idx_embs, idx_t, idx_lbl, q_t, q_lbl)
+                    met = compute_per_query_metrics(
+                        dense_topk_indices(q_var, idx_embs, 10), q_var, idx_embs, idx_t, idx_lbl, q_t, q_lbl,
+                        index_control_labels=idx_clbl, q_control_labels=q_clbl,
+                    )
                     rows.append({
                         "dataset": ds, "seed": s, "encoder": enc, "variant": name,
                         "h5_drop_pp": float(np.mean(raw_met["t_hit5"] - met["t_hit5"])) * 100.0,
@@ -113,7 +132,7 @@ def main():
         return
 
     df = pd.DataFrame(rows)
-    out_csv = os.path.join(args.output_dir, "ablation_acr_selection.csv")
+    out_csv = os.path.join(args.output_dir, f"ablation_acr_{norm_stage}.csv")
     df.to_csv(out_csv, index=False)
     print(df.to_string(index=False))
     print(f"[Saved] {out_csv}")

@@ -2,6 +2,10 @@
 
 > **Bổ sung ở v3 (không đổi phương pháp):** mục **Thực thi trên Kaggle** và mục **Dành cho AI**. Chi tiết kỹ thuật ở `99_Dac_ta_cho_AI.md` §7.
 >
+> **Chốt ngày 04/12/2026 (v3.4):**
+> * **ĐX-10 đã duyệt:** huấn luyện thêm ACR cho 12 unit `arxiv_multi`, nên mọi chỗ ghi "48 unit / 48 file" bên dưới hiểu là **60** (48 đơn + 12 K=4).
+> * **"Epoch 0"** trong tiêu chí nghiệm thu = loss đo **trước** bước huấn luyện đầu tiên (SPEC §7.4).
+>
 > **Thay đổi so với v1:** sửa rò rỉ do $d^-$ được lấy từ kho chỉ mục; khởi tạo atom bằng phân phối chuẩn như bài báo và ràng buộc mỗi hàng là vector đơn vị; cache embedding thay vì chạy encoder trong DataLoader; tên checkpoint thêm seed; thay tiêu chí "loss giảm đều". Phần quan trọng nhất là **Mục 0**, nói về vai trò thực tế của ACR tại $\beta = 1$.
 
 ## 0. Lưu ý phương pháp luận: vai trò của ACR tại điểm vận hành $\beta = 1$
@@ -102,9 +106,11 @@
 
 ```python
 # NB2, sau ô khởi động chuẩn (00_Setup_chung.md §4.4)
-!python -m src.train_acr --units all --max-epochs 10
+!python -m src.train_acr --units all --max-epochs 10                # 60 unit: 48 đơn + 12 arxiv_multi (ĐX-10 đã duyệt)
 !python -m src.train_acr --units all --max-epochs 1 --tag ep1     # mốc tái lập (A.6)
 ```
+
+* Mỗi lần chạy phải đo val loss **trước** khi huấn luyện ("epoch 0") và ghi vào lịch sử loss, để kiểm tiêu chí nghiệm thu "epoch tốt nhất thấp hơn epoch 0".
 
 * Nếu một phiên 12 giờ không đủ: chia theo dataset thành nhiều lần chạy, rồi gộp vào một Kaggle Dataset.
 
@@ -115,9 +121,11 @@
 * **Đọc:** `99_Dac_ta_cho_AI.md` §0, §2.4, §3 (khối `acr`), §6.2, **§7**.
 * **Module cần viết:** `src/acr_dataset.py`, `src/acr_model.py`, `src/train_acr.py`.
 * **Lưu ý dữ liệu [CODE]:** `train_acr.jsonl` của MNLI có nhiều dòng chung một premise; `train_acr` của `arxiv_multi` chỉ gồm dòng control.
+* **Đã chốt:**
+  * ĐX-10: huấn luyện ACR cho `arxiv_multi`, tổng 60 unit;
+  * epoch 0 = đo trước khi huấn luyện (SPEC §7.4).
 * **Đề xuất liên quan, phải được duyệt trước khi dùng:**
   * ĐX-02: cách sinh seed;
   * ĐX-08: seed, `weight_decay`, chạy CPU;
   * ĐX-09: checkpoint nào là bản chính;
-  * ĐX-10: huấn luyện ACR cho `arxiv_multi`;
   * ĐX-11: $d^-$ của MNLI phải khác văn bản với $d^+$.

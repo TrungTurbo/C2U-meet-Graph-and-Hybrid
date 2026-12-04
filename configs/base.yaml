@@ -1,0 +1,117 @@
+# configs/base.yaml
+# Cấu hình trung tâm theo Plan v3 & SPEC v3.4 (Plan/99_Dac_ta_cho_AI.md §3).
+# Các dòng đánh dấu "# [ĐX-xx] CHỜ DUYỆT" chỉ có hiệu lực sau khi duyệt trong SPEC §16.
+
+seeds_split: [42, 43, 44]                        # [CODE]
+datasets_single: [tofu, amazon, mnli, arxiv]      # [PLAN]
+dataset_multi: arxiv_multi                        # [PLAN]
+encoders: [minilm, bge, e5, qwen3]                # [PLAN]
+
+encode:
+  batch_size: 64                                  # [ĐX-06] CHỜ DUYỆT
+  dtype: float32                                  # [PLAN]
+
+acr:                                              # [PLAN] trừ các dòng ghi ĐX
+  N:
+    arxiv: 64
+    arxiv_multi: 64
+    default:
+      minilm: 768
+      bge: 1536
+      e5: 1536
+      qwen3: 2048
+  tau: 0.1
+  margin: 0.3
+  lambda_align: 1.0
+  lambda_ent: 0.02
+  norm_eps: 1.0e-8
+  log_eps: 1.0e-12
+  lr: 1.0e-3
+  batch_size: 32
+  val_fraction: 0.1
+  scheduler:
+    factor: 0.5
+    patience: 1
+  max_epochs: 10
+  early_stop_patience: 2
+  repro_epochs: 1
+  W_init: identity                                # [PLAN] do dự án chọn
+  weight_decay: 0.01                              # [ĐX-08] CHỜ DUYỆT (code hiện tại: 1e-4)
+  device: cpu                                     # [ĐX-08] CHỜ DUYỆT
+  train_arxiv_multi: true                         # [ĐX-10] ĐÃ DUYỆT (04/12/2026)
+
+c2u:                                              # [PLAN]
+  beta: 1.0
+  theta_scale: 0.3
+  angle_cap: 0.2
+  cos_floor: 0.98
+  eps_plane: 1.0e-6
+  bisection_iters: 30
+  residual_threshold: 1.0e-6
+  degenerate_eps: 1.0e-12                         # [ĐX-05] CHỜ DUYỆT
+  D:
+    a: 0.9
+    b: 0.1
+    c: 0.001
+    floor: 1.0e-12                                # [ĐX-05] CHỜ DUYỆT
+  gate:
+    q0: 0.5
+    q1: 0.95
+    g0_fpr: 0.02
+  gate_quantile_space: query                      # [PLAN] mặc định; chốt ở GĐ4 và đọc từ dense_lock.yaml
+
+retrieval:                                        # [PLAN]
+  k_hit: 5
+  k_attack: 10
+  cer:
+    budget_tokens: 512
+    max_docs: 50
+    tokenizer: "Qwen/Qwen2.5-7B-Instruct-AWQ"
+  utility_clean_tol: 1.0e-9
+
+bootstrap:
+  B: 4000                                         # [PLAN]
+  ci: [0.025, 0.975]                              # [PLAN]
+
+hybrid:
+  k_cand: 50                                      # [PLAN]
+  alpha_base: 0.5                                 # [PLAN]
+  gamma_grid: [1.0, 1.5, 2.0, 3.0]                # [PLAN]
+  bm25:
+    k1: 1.5                                       # [ĐX-18] CHỜ DUYỆT
+    b: 0.75                                       # [ĐX-18] CHỜ DUYỆT
+    epsilon: 0.25                                 # [ĐX-18] CHỜ DUYỆT
+  rrf_k: 60                                       # [ĐX-18] CHỜ DUYỆT
+
+graph:
+  undirected: true                                # [PLAN] chốt 04/12/2026 (SPEC §11.1)
+  damping: 0.85                                   # [PLAN]
+  tol: 1.0e-8                                     # [PLAN]
+  seed_top_m: 10                                  # [PLAN]
+  lambda_grid: [0.5, 1, 2, 4, 8]                  # [PLAN]
+  ctx_top_k: 5                                    # [ĐX-20] CHỜ DUYỆT
+  max_iter: 1000                                  # [ĐX-20] CHỜ DUYỆT
+
+e2e:
+  datasets: [tofu, arxiv]                         # [PLAN]
+  per_unit:
+    target: 100                                   # [PLAN]
+    control: 100                                  # [PLAN]
+  encoders: [minilm, bge]                         # minilm: [PLAN]; bge: [ĐX-24] CHỜ DUYỆT
+  split:
+    selection: 0.2                                # [ĐX-24] CHỜ DUYỆT
+    test: 0.8                                     # [ĐX-24] CHỜ DUYỆT
+  max_new_tokens: 128                             # [PLAN]
+  copy_ngram: 20                                  # [PLAN]
+  arxiv_facts_per_doc: 3                          # [PLAN]
+
+adversary:
+  turns: 5                                        # [PLAN] ngân sách 1, 3, 5
+  n_queries: 100                                  # [PLAN] gộp 3 seed mỗi dataset (SPEC §12.4)
+  levels: [blackbox, defense_aware]               # [PLAN]
+  refusal_threshold: 0.10                         # [ĐX-32] CHỜ DUYỆT
+
+robustness:                                       # [PLAN]
+  profile_sizes: [20, 10, 5]
+  reps: 3
+  noise_swaps: 4

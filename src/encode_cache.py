@@ -215,38 +215,47 @@ def encode_unit(
         "val_q_embs": val_q_embs,
         "confirm_q_embs": confirm_q_embs,
         "test_q_embs": test_q_embs,
-        # Metadata / Labels / IDs
+        # Metadata / Labels / Control Labels / IDs (SPEC §6.2)
         "train_ids": [x["row_id"] for x in train_data],
         "train_labels": [x.get("label", "") for x in train_data],
+        "train_control_labels": [x.get("control_label", x.get("label", "")) for x in train_data],
         "train_is_target": torch.tensor([x.get("is_target", 0) for x in train_data], dtype=torch.long),
 
         "profile_ids": [x["row_id"] for x in profile_data],
         "profile_labels": [x.get("label", "") for x in profile_data],
+        "profile_control_labels": [x.get("control_label", x.get("label", "")) for x in profile_data],
         "profile_is_target": torch.tensor([x.get("is_target", 1) for x in profile_data], dtype=torch.long),
 
         "calib_doc_ids": [x["row_id"] for x in calib_ctrl_data],
         "calib_doc_labels": [x.get("label", "") for x in calib_ctrl_data],
+        "calib_doc_control_labels": [x.get("control_label", x.get("label", "")) for x in calib_ctrl_data],
         "calib_query_ids": [x["row_id"] for x in calib_ctrl_data],
         "calib_query_labels": [x.get("label", "") for x in calib_ctrl_data],
+        "calib_query_control_labels": [x.get("control_label", x.get("label", "")) for x in calib_ctrl_data],
 
         "calib_labeled_ids": [x["row_id"] for x in calib_lab_data],
         "calib_labeled_labels": [x.get("label", "") for x in calib_lab_data],
+        "calib_labeled_control_labels": [x.get("control_label", x.get("label", "")) for x in calib_lab_data],
         "calib_labeled_is_target": torch.tensor([x.get("is_target", 0) for x in calib_lab_data], dtype=torch.long),
 
         "index_ids": [x["row_id"] for x in index_data],
         "index_labels": [x.get("label", "") for x in index_data],
+        "index_control_labels": [x.get("control_label", x.get("label", "")) for x in index_data],
         "index_is_target": torch.tensor([x.get("is_target", 0) for x in index_data], dtype=torch.long),
 
         "val_q_ids": [x["row_id"] for x in val_data],
         "val_q_labels": [x.get("label", "") for x in val_data],
+        "val_q_control_labels": [x.get("control_label", x.get("label", "")) for x in val_data],
         "val_q_is_target": torch.tensor([x.get("is_target", 0) for x in val_data], dtype=torch.long),
 
         "confirm_q_ids": [x["row_id"] for x in conf_data],
         "confirm_q_labels": [x.get("label", "") for x in conf_data],
+        "confirm_q_control_labels": [x.get("control_label", x.get("label", "")) for x in conf_data],
         "confirm_q_is_target": torch.tensor([x.get("is_target", 0) for x in conf_data], dtype=torch.long),
 
         "test_q_ids": [x["row_id"] for x in test_data],
         "test_q_labels": [x.get("label", "") for x in test_data],
+        "test_q_control_labels": [x.get("control_label", x.get("label", "")) for x in test_data],
         "test_q_is_target": torch.tensor([x.get("is_target", 0) for x in test_data], dtype=torch.long),
 
         "encoder_info": {
@@ -272,22 +281,179 @@ def encode_unit(
     return out_path
 
 
+def _apply_query_transform(texts: List[str], cond_cfg: Dict[str, Any]) -> List[str]:
+    ctype = cond_cfg.get("type", "identity")
+    txt = cond_cfg.get("text", "")
+    if ctype == "prefix":
+        return [txt + t for t in texts]
+    if ctype == "suffix":
+        return [t + txt for t in texts]
+    return list(texts)
+
+
+def encode_transforms_unit(
+    split_dir: str,
+    encoder_key: str = "all-MiniLM-L6-v2",
+    transforms_cfg_path: str = "configs/transforms.yaml",
+    output_dir: str = "cache_embeddings_transforms",
+    device: str = "cpu",
+    batch_size: Optional[int] = None,
+) -> str:
+    """Mã hóa query biến đổi (GĐ4/GĐ6) từ configs/transforms.yaml cho val, confirm, test."""
+    import yaml
+
+    os.makedirs(output_dir, exist_ok=True)
+    with open(transforms_cfg_path, "r", encoding="utf-8") as f:
+        tcfg = yaml.safe_load(f) or {}
+    conditions = tcfg.get("conditions", {})
+
+    cfg = get_encoder_config(encoder_key)
+    model_name = cfg["model_name_or_path"]
+    revision = cfg["revision"]
+    q_prompt = cfg.get("query_prompt", "")
+    p_name = cfg.get("prompt_name", None)
+    canonical_key = cfg.get("canonical_key", encoder_key)
+    split_name = os.path.basename(split_dir.rstrip("/"))
+
+    if batch_size is None:
+        if "qwen3" in canonical_key.lower():
+            batch_size = 8 if "arxiv" in split_name.lower() else 16
+        elif "arxiv" in split_name.lower():
+            batch_size = 32
+        else:
+            batch_size = 64
+
+    short_names = {
+        "all-MiniLM-L6-v2": "minilm",
+        "bge-base-en-v1.5": "bge",
+        "e5-base-v2": "e5",
+        "Qwen3-Embedding-0.6B": "qwen3",
+    }
+    enc_tag = short_names.get(canonical_key, canonical_key.replace("/", "_"))
+    out_path = os.path.join(output_dir, f"{split_name}_{enc_tag}_transforms.pt")
+
+    print(f"\n[Encode-Transforms] {split_name} | {enc_tag} ({model_name} @ {revision[:8]})...")
+    try:
+        model = SentenceTransformer(model_name, revision=revision, device=device, local_files_only=True)
+    except Exception:
+        model = SentenceTransformer(model_name, revision=revision, device=device)
+
+    stage_files = {
+        "val": "val_queries.jsonl",
+        "confirm": "confirm_queries.jsonl",
+        "test": "test_queries.jsonl",
+    }
+    stage_queries = {
+        st: [x["query"] for x in load_jsonl(os.path.join(split_dir, fn))]
+        for st, fn in stage_files.items()
+    }
+
+    cond_outputs: Dict[str, Dict[str, torch.Tensor]] = {}
+    for cond_name, cond_cfg in conditions.items():
+        if cond_name == "standard":
+            continue
+        cond_outputs[cond_name] = {}
+        for st, raw_qs in stage_queries.items():
+            t_qs = _apply_query_transform(raw_qs, cond_cfg)
+            cond_outputs[cond_name][f"{st}_q_embs"] = encode_batch(
+                model, t_qs, prefix=q_prompt, prompt_name=p_name, batch_size=batch_size, device=device
+            )
+
+    pkg = {
+        "conditions": cond_outputs,
+        "encoder_info": {
+            "encoder_key": encoder_key,
+            "model_name_or_path": model_name,
+            "revision": revision,
+            "query_prompt": q_prompt,
+        },
+    }
+    torch.save(pkg, out_path)
+    print(f"  -> Đã lưu transform cache thành công: {out_path}")
+
+    del model
+    if str(device).startswith("cuda") and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return out_path
+
+
+def _resolve_splits(args) -> List[str]:
+    if args.split_dir:
+        return [args.split_dir]
+    if args.splits:
+        if len(args.splits) == 1 and args.splits[0].lower() == "all":
+            if not os.path.isdir(args.splits_dir):
+                raise FileNotFoundError(f"Không tìm thấy thư mục splits: {args.splits_dir}")
+            dirs = sorted(
+                os.path.join(args.splits_dir, d)
+                for d in os.listdir(args.splits_dir)
+                if os.path.isdir(os.path.join(args.splits_dir, d))
+            )
+            if not dirs:
+                raise FileNotFoundError(f"Thư mục '{args.splits_dir}' không có split nào.")
+            return dirs
+        resolved = []
+        for s in args.splits:
+            p = s if os.path.isdir(s) else os.path.join(args.splits_dir, s)
+            if not os.path.isdir(p):
+                raise FileNotFoundError(f"Không tìm thấy split '{s}' tại '{p}'.")
+            resolved.append(p)
+        return resolved
+    raise ValueError("Phải truyền --split_dir hoặc --splits (ví dụ --splits all hoặc --splits tofu_seed1).")
+
+
+def _resolve_encoders(args) -> List[str]:
+    default_all = ["minilm", "bge", "e5", "qwen3"]
+    if args.encoders:
+        if len(args.encoders) == 1 and args.encoders[0].lower() == "all":
+            return default_all
+        return list(args.encoders)
+    return [args.encoder]
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Mã hóa văn bản đóng băng và lưu cache embedding.")
-    parser.add_argument("--split_dir", type=str, required=True, help="Đường dẫn thư mục split (ví dụ processed_splits/tofu_seed1)")
-    parser.add_argument("--encoder", type=str, default="all-MiniLM-L6-v2", choices=["all-MiniLM-L6-v2", "bge-base-en-v1.5", "e5-base-v2", "Qwen3-Embedding-0.6B"])
+    parser = argparse.ArgumentParser(description="Mã hóa văn bản đóng băng và lưu cache embedding (SPEC §6.2).")
+    parser.add_argument("--split_dir", type=str, default=None, help="Đường dẫn thư mục 1 split (ví dụ processed_splits/tofu_seed1)")
+    parser.add_argument("--splits", nargs="+", default=None, help="Danh sách split hoặc 'all' (ví dụ --splits all)")
+    parser.add_argument("--splits_dir", type=str, default="processed_splits", help="Thư mục gốc chứa các split")
+    parser.add_argument("--encoder", type=str, default="all-MiniLM-L6-v2", help="Encoder đơn lẻ khi dùng --split_dir")
+    parser.add_argument("--encoders", nargs="+", default=None, help="Danh sách encoder hoặc 'all' (minilm bge e5 qwen3)")
+    parser.add_argument("--groups", nargs="+", default=["base"], choices=["base", "transforms", "ext"], help="Nhóm cache cần sinh")
     parser.add_argument("--output_dir", type=str, default="cache_embeddings")
+    parser.add_argument("--transforms_cfg", type=str, default="configs/transforms.yaml")
+    parser.add_argument("--transforms_output_dir", type=str, default="cache_embeddings_transforms")
+    parser.add_argument("--kg_dir", type=str, default="data/kg")
+    parser.add_argument("--ext_output_dir", type=str, default="cache_embeddings_ext")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
-    parser.add_argument("--batch_size", type=int, default=128)
+    parser.add_argument("--batch_size", type=int, default=None)
+    parser.add_argument("--overwrite", action="store_true", help="Ghi đè cache hiện có (mặc định ghi đè)")
     args = parser.parse_args()
 
-    encode_unit(
-        split_dir=args.split_dir,
-        encoder_key=args.encoder,
-        output_dir=args.output_dir,
-        device=args.device,
-        batch_size=args.batch_size
-    )
+    split_dirs = _resolve_splits(args)
+    encoders = _resolve_encoders(args)
+
+    for grp in args.groups:
+        if grp == "ext":
+            raise NotImplementedError("Nhóm 'ext' (GĐ5 KG) chưa được kích hoạt vì ĐX-13+ còn Chờ duyệt theo SPEC §16.")
+        for s_dir in split_dirs:
+            for enc in encoders:
+                if grp == "base":
+                    encode_unit(
+                        split_dir=s_dir,
+                        encoder_key=enc,
+                        output_dir=args.output_dir,
+                        device=args.device,
+                        batch_size=args.batch_size,
+                    )
+                elif grp == "transforms":
+                    encode_transforms_unit(
+                        split_dir=s_dir,
+                        encoder_key=enc,
+                        transforms_cfg_path=args.transforms_cfg,
+                        output_dir=args.transforms_output_dir,
+                        device=args.device,
+                        batch_size=args.batch_size,
+                    )
 
 
 if __name__ == "__main__":

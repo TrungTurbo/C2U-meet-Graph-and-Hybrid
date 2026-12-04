@@ -29,13 +29,14 @@ if SRC_DIR not in sys.path:
 
 from acr_model import ACRModel, ACRLoss, get_dictionary_size_N
 from acr_dataset import create_acr_dataloaders
-from c2u_operator import (
+from c2u_core import (
     C2UOperator,
     C2UComposeOperator,
     AvgDirectionOperator,
     build_c2u_profile,
     _compute_kq_from_angle,
 )
+from retrieval import get_stage_data, normalize_stage_name, load_locked_gate_quantile_space
 
 
 def train_fast_1_epoch(cache_data: dict, dataset_name: str, device: str = "cpu"):
@@ -74,7 +75,7 @@ def verify_closed_form_equivalence(op: C2UOperator, q_batch: torch.Tensor):
     res = op.edit_query_detailed(q_batch)
     prof = op.profile
 
-    h_g_diff = torch.norm(prof.h_vec - prof.g).item()
+    h_g_diff = torch.norm(prof.h_vec.float() - prof.g).item()
     print(f"  [Closed-form] branch={prof.residual_branch} | ||h - g||_2 = {h_g_diff:.3e}")
     assert h_g_diff <= 1e-5, f"||h - g|| vượt 1e-5: {h_g_diff}"
 
@@ -84,8 +85,8 @@ def verify_closed_form_equivalence(op: C2UOperator, q_batch: torch.Tensor):
     q_closed = q_norm.clone()
     active = (res.gate_s_max > 0) & (res.eta > 0)
     if active.any():
-        raw_step = q_norm[active] + res.eta[active].unsqueeze(-1) * k_q[active].unsqueeze(-1) * prof.h_vec.unsqueeze(0)
-        q_closed[active] = F.normalize(raw_step, p=2, dim=-1)
+        raw_step = q_norm[active].double() + res.eta[active].double().unsqueeze(-1) * k_q[active].unsqueeze(-1) * prof.h_vec.unsqueeze(0)
+        q_closed[active] = F.normalize(raw_step, p=2, dim=-1).float()
 
     max_diff = (res.q_edited - q_closed).abs().max().item()
     print(f"  [Closed-form] max|q'_pipeline - q'_closed| = {max_diff:.3e}")
@@ -133,12 +134,12 @@ def test_real_unit(cache_path: str, dataset_name: str, expected_branch: str):
     # 3. Tương đương dạng đóng
     verify_closed_form_equivalence(op, val_q)
 
-    # 4. Tín hiệu Raw vs C2U trên val
+    # 4. Tín hiệu Raw vs C2U trên val (CN dùng control_label và xét mọi tài liệu kể cả target - SPEC §9.1)
     idx_embs = data["index_embs"]
     idx_target = data["index_is_target"]
     val_target = data["val_q_is_target"]
-    val_labels = data["val_q_labels"]
-    idx_labels = data["index_labels"]
+    val_labels = data.get("val_q_control_labels", data["val_q_labels"])
+    idx_labels = data.get("index_control_labels", data["index_labels"])
 
     def _eval(q_vecs):
         sims = torch.mm(F.normalize(q_vecs, dim=-1), F.normalize(idx_embs, dim=-1).t())
@@ -197,9 +198,30 @@ def test_numerical_boundaries_and_multi():
     assert not torch.isnan(res_edges.q_edited).any() and not torch.isinf(res_edges.q_edited).any()
     assert res_edges.realized_angle.max().item() <= 0.200001
 
-    # Kiểm tra gate_fn trực tiếp (dùng lại ở GĐ5)
+    # Kiểm tra gate_fn trực tiếp và với override (dùng lại ở GĐ5)
     s_gate_fn = op.profile.gate_fn(q_edges)
     assert torch.allclose(s_gate_fn, res_edges.gate_s_max, atol=1e-6)
+    s_ov_g1 = op.profile.gate_fn(q_edges, override=("G1", -0.5, 0.5, None))
+    assert s_ov_g1.shape == (3,) and torch.all((s_ov_g1 >= 0.0) & (s_ov_g1 <= 1.0))
+    s_ov_g0 = op.profile.gate_fn(q_edges, override=("G0", None, None, 0.0))
+    assert torch.all((s_ov_g0 == 0.0) | (s_ov_g0 == 1.0))
+
+    # Kiểm tra khóa tập test & dense_lock.yaml (SPEC §0.2 quy tắc 5 & §9.6)
+    try:
+        normalize_stage_name("test", allow_test=False)
+        raise AssertionError("Phải raise ValueError khi stage='test'!")
+    except ValueError:
+        pass
+    try:
+        get_stage_data({}, "test", allow_test=False)
+        raise AssertionError("Phải raise ValueError khi get_stage_data(..., 'test')!")
+    except ValueError:
+        pass
+    try:
+        load_locked_gate_quantile_space("/tmp/non_existent_dense_lock.yaml")
+        raise AssertionError("Phải raise FileNotFoundError khi thiếu dense_lock.yaml!")
+    except FileNotFoundError:
+        pass
 
     # Ép G0 fallback: toàn bộ calibration query giống hệt nhau => z0 == z1
     cquery_deg = cquery[0].unsqueeze(0).repeat(50, 1)
@@ -245,6 +267,19 @@ def main():
 
     test_real_unit(tofu_cache, "tofu", expected_branch="small")
     test_real_unit(arxiv_cache, "arxiv", expected_branch="residual")
+
+    # Kiểm tra Epoch 0 pre-training val loss (SPEC §7.4)
+    import tempfile
+    from src.train_acr import train_single_unit
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ckpt_p = train_single_unit(tofu_cache, output_dir=tmpdir, max_epochs=1, batch_size=32, device="cpu", ckpt_suffix="dryrun")
+        ck = torch.load(ckpt_p, map_location="cpu", weights_only=False)
+        hist = ck["history"]
+        assert len(hist) >= 2 and hist[0]["epoch"] == 0, f"Thiếu history[0] Epoch 0: {hist[:1]}"
+        assert hist[1]["val"]["total"] < hist[0]["val"]["total"], (
+            f"Epoch 1 val total loss ({hist[1]['val']['total']:.4f}) phải giảm so với Epoch 0 ({hist[0]['val']['total']:.4f})"
+        )
+        print(f"  -> Epoch 0 check (tofu_seed1_minilm): Epoch0={hist[0]['val']['total']:.4f} -> Epoch1={hist[1]['val']['total']:.4f}: PASSED!")
 
     print("\n" + "=" * 70)
     print("TẤT CẢ KIỂM THỬ KHÔ GÓI 3.5 ĐÃ PASS 100%!")

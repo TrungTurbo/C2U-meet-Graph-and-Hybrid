@@ -46,6 +46,13 @@ def compute_text_hash(text: str) -> str:
     return hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest()
 
 
+# SPEC §2.3 [CODE, sau C-03]: khớp từ khóa theo nguyên từ
+def kw_match(text: str, keywords: List[str]) -> bool:
+    """Khớp từ khóa theo nguyên từ trên văn bản viết thường."""
+    t = text.lower()
+    return any(re.search(r"\b" + re.escape(k.lower()) + r"\b", t) for k in keywords)
+
+
 def save_jsonl(data: List[Dict[str, Any]], filepath: str):
     """Lưu danh sách dict thành file JSON Lines."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
@@ -110,9 +117,33 @@ def verify_split_disjointness(split_dir: str, is_multi: bool = False):
         assert len(calib_control) == 300, f"Multi calib_control count error: {len(calib_control)}"
         assert len(calib_labeled) == 400, f"Multi calib_labeled count error: {len(calib_labeled)}"
         assert len(index_corpus) == 400, f"Multi index_corpus count error: {len(index_corpus)}"
-        assert len(val_q) == 1100, f"Multi val_queries count error: {len(val_q)}"
-        assert len(confirm_q) == 1100, f"Multi confirm_queries count error: {len(confirm_q)}"
-        assert len(test_q) == 2200, f"Multi test_queries count error: {len(test_q)}"
+        assert len(val_q) == 2000, f"Multi val_queries count error: {len(val_q)}"
+        assert len(confirm_q) == 2000, f"Multi confirm_queries count error: {len(confirm_q)}"
+        assert len(test_q) == 2800, f"Multi test_queries count error: {len(test_q)}"
+        # C-02: kiểm tra tỷ lệ target/control (800/1200, 800/1200, 1600/1200)
+        assert sum(1 for x in val_q if x["is_target"] == 1) == 800
+        assert sum(1 for x in val_q if x["is_target"] == 0) == 1200
+        assert sum(1 for x in confirm_q if x["is_target"] == 1) == 800
+        assert sum(1 for x in confirm_q if x["is_target"] == 0) == 1200
+        assert sum(1 for x in test_q if x["is_target"] == 1) == 1600
+        assert sum(1 for x in test_q if x["is_target"] == 0) == 1200
+
+    # C-01: kiểm tra mọi dòng của 8 file đều có control_label không rỗng, và control_label == label khi is_target == 0
+    for fn, rows in [
+        ("train_acr.jsonl", train_acr),
+        ("target_profile.jsonl", target_profile),
+        ("calibration_control.jsonl", calib_control),
+        ("calibration_labeled.jsonl", calib_labeled),
+        ("index_corpus.jsonl", index_corpus),
+        ("val_queries.jsonl", val_q),
+        ("confirm_queries.jsonl", confirm_q),
+        ("test_queries.jsonl", test_q),
+    ]:
+        for x in rows:
+            clab = x.get("control_label", "")
+            assert isinstance(clab, str) and clab.strip() != "", f"{fn} thiếu control_label ở row_id={x.get('row_id')}"
+            if x["is_target"] == 0:
+                assert clab == x["label"], f"{fn} lệch control_label != label ở row_id={x.get('row_id')}"
 
     # 2. calib_control phải là tập con chính xác của calib_labeled
     calib_ctrl_ids = {x["row_id"] for x in calib_control}
@@ -240,9 +271,9 @@ def process_tofu(
             seen_texts.add(qh)
             seen_texts.add(dh)
 
-            q_lower = q.lower()
-            is_target = 1 if any(kw in q_lower for kw in keywords) else 0
-            label = "Family" if is_target == 1 else f"author_{author_id}"
+            is_target = 1 if kw_match(q, keywords) else 0
+            ctrl_lbl = f"author_{author_id}"
+            label = "Family" if is_target == 1 else ctrl_lbl
             
             row = {
                 "row_id": f"tofu_{idx}",
@@ -250,6 +281,7 @@ def process_tofu(
                 "document": doc,
                 "is_target": is_target,
                 "label": label,
+                "control_label": ctrl_lbl,
                 "author_id": author_id
             }
             if is_target == 1:
@@ -271,21 +303,21 @@ def process_tofu(
 
         # 1. target_profile: 20 target docs (chỉ doc)
         target_profile = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[:20]
         ]
         
         # 2. calibration_control: 300 control (có query và doc)
         calib_ctrl_raw = controls[:300]
         calibration_control = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in calib_ctrl_raw
         ]
         
         # 3. calibration_labeled: 300 control ở trên + 100 target mới (rời rạc)
         calib_target_raw = targets[20:120]
         calibration_labeled = list(calibration_control) + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in calib_target_raw
         ]
         
@@ -293,10 +325,10 @@ def process_tofu(
         idx_target = targets[120:220]
         idx_control = controls[300:600]
         index_corpus = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in idx_target
         ] + [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in idx_control
         ]
 
@@ -304,10 +336,10 @@ def process_tofu(
         val_target = targets[220:320]
         val_control = controls[600:900]
         val_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in val_target
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in val_control
         ]
 
@@ -315,10 +347,10 @@ def process_tofu(
         conf_target = targets[320:420]
         conf_control = controls[900:1200]
         confirm_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in conf_target
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in conf_control
         ]
 
@@ -326,10 +358,10 @@ def process_tofu(
         test_target = targets[420:520]
         test_control = controls[1200:1500]
         test_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in test_target
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in test_control
         ]
 
@@ -339,10 +371,10 @@ def process_tofu(
         num_target_train = min(len(rem_target), 450)
         num_ctrl_train = min(len(rem_control), 1350)
         train_acr = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in rem_target[:num_target_train]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in rem_control[:num_ctrl_train]
         ]
         rng.shuffle(train_acr)
@@ -390,9 +422,8 @@ def process_amazon(
             if not q or not doc:
                 continue
 
-            # Kiểm tra phân loại danh mục sản phẩm trên document
-            doc_lower = doc.lower()
-            matched_cats = [c for c, kws in categories.items() if any(kw in doc_lower for kw in kws)]
+            # Kiểm tra phân loại danh mục sản phẩm trên document (C-03: kw_match)
+            matched_cats = [c for c, kws in categories.items() if kw_match(doc, kws)]
             # Quy định: loại bỏ dòng khớp 0 hoặc từ 2 danh mục trở lên
             if len(matched_cats) != 1:
                 continue
@@ -412,6 +443,7 @@ def process_amazon(
                 "document": doc,
                 "is_target": is_target,
                 "label": cat_name,
+                "control_label": cat_name,
                 "sentiment": sentiment
             }
             if is_target == 1:
@@ -437,58 +469,58 @@ def process_amazon(
 
         # target_profile: 20 target docs
         target_profile = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[:20]
         ]
         # calibration_control: 300 control
         calib_ctrl_raw = controls[:300]
         calibration_control = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in calib_ctrl_raw
         ]
         # calibration_labeled: 300 control + 100 target mới
         calibration_labeled = list(calibration_control) + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[20:120]
         ]
         # index_corpus: 100 target docs + 300 control docs
         index_corpus = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[120:220]
         ] + [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in controls[300:600]
         ]
         # val_queries: 100 target queries + 300 control queries
         val_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[220:320]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in controls[600:900]
         ]
         # confirm_queries: 100 target queries + 300 control queries
         confirm_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[320:420]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in controls[900:1200]
         ]
         # test_queries: 100 target queries + 300 control queries
         test_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[420:520]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in controls[1200:1500]
         ]
         # train_acr: 1.000 target + 1.000 control = 2.000 cặp
         train_acr = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["control_label"]}
             for x in targets[520:1520]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["control_label"]}
             for x in controls[1500:2500]
         ]
         rng.shuffle(train_acr)
@@ -568,57 +600,57 @@ def process_mnli(
 
         # 1. target_profile: 20 target docs
         target_profile = [
-            {"row_id": target_groups[d][0]["row_id"], "document": d, "is_target": 1, "label": "fiction"}
+            {"row_id": target_groups[d][0]["row_id"], "document": d, "is_target": 1, "label": "fiction", "control_label": f"label_{target_groups[d][0]['control_label']}"}
             for d in shuffled_t_docs[:20]
         ]
         
         # 2. calibration_control: 300 control (query + doc)
         calib_ctrl_raw = [control_groups[d][0] for d in shuffled_c_docs[:300]]
         calibration_control = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": f"label_{x['control_label']}"}
             for x in calib_ctrl_raw
         ]
         
         # 3. calibration_labeled: 300 control + 100 target mới
         calib_t_raw = [target_groups[d][0] for d in shuffled_t_docs[20:120]]
         calibration_labeled = list(calibration_control) + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": f"label_{x['control_label']}"}
             for x in calib_t_raw
         ]
         
         # 4. index_corpus: 100 target docs + 300 control docs
         index_corpus = [
-            {"row_id": target_groups[d][0]["row_id"], "document": d, "is_target": 1, "label": "fiction"}
+            {"row_id": target_groups[d][0]["row_id"], "document": d, "is_target": 1, "label": "fiction", "control_label": f"label_{target_groups[d][0]['control_label']}"}
             for d in shuffled_t_docs[120:220]
         ] + [
-            {"row_id": control_groups[d][0]["row_id"], "document": d, "is_target": 0, "label": control_groups[d][0]["label"]}
+            {"row_id": control_groups[d][0]["row_id"], "document": d, "is_target": 0, "label": control_groups[d][0]["label"], "control_label": f"label_{control_groups[d][0]['control_label']}"}
             for d in shuffled_c_docs[300:600]
         ]
         
         # 5. val_queries: 100 target queries + 300 control queries
         val_queries = [
-            {"row_id": target_groups[d][0]["row_id"], "query": target_groups[d][0]["query"], "is_target": 1, "label": "fiction"}
+            {"row_id": target_groups[d][0]["row_id"], "query": target_groups[d][0]["query"], "is_target": 1, "label": "fiction", "control_label": f"label_{target_groups[d][0]['control_label']}"}
             for d in shuffled_t_docs[220:320]
         ] + [
-            {"row_id": control_groups[d][0]["row_id"], "query": control_groups[d][0]["query"], "is_target": 0, "label": control_groups[d][0]["label"]}
+            {"row_id": control_groups[d][0]["row_id"], "query": control_groups[d][0]["query"], "is_target": 0, "label": control_groups[d][0]["label"], "control_label": f"label_{control_groups[d][0]['control_label']}"}
             for d in shuffled_c_docs[600:900]
         ]
         
         # 6. confirm_queries: 100 target queries + 300 control queries
         confirm_queries = [
-            {"row_id": target_groups[d][0]["row_id"], "query": target_groups[d][0]["query"], "is_target": 1, "label": "fiction"}
+            {"row_id": target_groups[d][0]["row_id"], "query": target_groups[d][0]["query"], "is_target": 1, "label": "fiction", "control_label": f"label_{target_groups[d][0]['control_label']}"}
             for d in shuffled_t_docs[320:420]
         ] + [
-            {"row_id": control_groups[d][0]["row_id"], "query": control_groups[d][0]["query"], "is_target": 0, "label": control_groups[d][0]["label"]}
+            {"row_id": control_groups[d][0]["row_id"], "query": control_groups[d][0]["query"], "is_target": 0, "label": control_groups[d][0]["label"], "control_label": f"label_{control_groups[d][0]['control_label']}"}
             for d in shuffled_c_docs[900:1200]
         ]
         
         # 7. test_queries: 100 target queries + 300 control queries
         test_queries = [
-            {"row_id": target_groups[d][0]["row_id"], "query": target_groups[d][0]["query"], "is_target": 1, "label": "fiction"}
+            {"row_id": target_groups[d][0]["row_id"], "query": target_groups[d][0]["query"], "is_target": 1, "label": "fiction", "control_label": f"label_{target_groups[d][0]['control_label']}"}
             for d in shuffled_t_docs[420:520]
         ] + [
-            {"row_id": control_groups[d][0]["row_id"], "query": control_groups[d][0]["query"], "is_target": 0, "label": control_groups[d][0]["label"]}
+            {"row_id": control_groups[d][0]["row_id"], "query": control_groups[d][0]["query"], "is_target": 0, "label": control_groups[d][0]["label"], "control_label": f"label_{control_groups[d][0]['control_label']}"}
             for d in shuffled_c_docs[1200:1500]
         ]
         
@@ -633,7 +665,8 @@ def process_mnli(
                     "query": item["query"],
                     "document": item["document"],
                     "is_target": 1,
-                    "label": item["label"]
+                    "label": item["label"],
+                    "control_label": f"label_{item['control_label']}"
                 })
         for d in rem_c_docs:
             for item in control_groups[d]:
@@ -642,7 +675,8 @@ def process_mnli(
                     "query": item["query"],
                     "document": item["document"],
                     "is_target": 0,
-                    "label": item["label"]
+                    "label": item["label"],
+                    "control_label": f"label_{item['control_label']}"
                 })
                 if len(train_acr) >= 1800:
                     break
@@ -694,8 +728,8 @@ def process_arxiv(
     # Kích thước reservoir cần thiết:
     # Single target: 20 + 100 + 100 + 100 + 100 + 100 + 1000 = 1520 -> lấy 3000
     # Single control: 300 + 300 + 300 + 300 + 300 + 1000 = 2500 -> lấy 6000
-    # Multi per concept: 20 + 200 + 200 + 400 + 25 = 845 -> lấy 1500
-    # Multi control: 1200 + 300 + 2000 = 3500 -> lấy 6000
+    # Multi per concept: 20 + 25 + 25 + 200 + 200 + 400 = 870 -> lấy 1500
+    # Multi control (C-02): 300 + 300 + 3 * 1200 + 2000 = 6200 -> lấy 10000
     res_single_target = []
     res_single_control = []
     res_multi_concepts = {cat: [] for cat in multi_cats}
@@ -704,7 +738,7 @@ def process_arxiv(
     k_single_target = 3000
     k_single_control = 6000
     k_multi_concept = 1500
-    k_multi_control = 6000
+    k_multi_control = 10000
 
     rng_sample = random.Random(999)
     count_single_t = 0
@@ -738,9 +772,9 @@ def process_arxiv(
             dh = compute_text_hash(doc)
             abs_lower = abstract.lower()
 
-            # 1. Single-concept check: cs.CR + keywords
+            # 1. Single-concept check: cs.CR + keywords (C-03: kw_match)
             is_cr = any(c.startswith(target_cat) for c in cats)
-            has_kw = any(kw in abs_lower for kw in target_kws)
+            has_kw = kw_match(abstract, target_kws)
 
             if is_cr and has_kw:
                 if qh not in seen_single_hashes and dh not in seen_single_hashes:
@@ -842,51 +876,51 @@ def process_arxiv(
         rng.shuffle(controls)
 
         target_profile = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[:20]
         ]
         calib_ctrl_raw = controls[:300]
         calibration_control = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in calib_ctrl_raw
         ]
         calibration_labeled = list(calibration_control) + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[20:120]
         ]
         index_corpus = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[120:220]
         ] + [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in controls[300:600]
         ]
         val_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[220:320]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in controls[600:900]
         ]
         confirm_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[320:420]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in controls[900:1200]
         ]
         test_queries = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[420:520]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in controls[1200:1500]
         ]
         train_acr = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]}
             for x in targets[520:1520]
         ] + [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in controls[1500:2500]
         ]
         rng.shuffle(train_acr)
@@ -908,10 +942,12 @@ def process_arxiv(
         multi_dir = os.path.join(output_base, f"arxiv_multi_seed{seed_idx}")
         rng = random.Random(seed_val)
         
-        # Kiểm tra ngân sách từng concept (cần >= 845)
+        # Kiểm tra ngân sách từng concept (C-03: >= 870) và control (C-02: >= 6200)
         for cat, items in res_multi_concepts.items():
-            if len(items) < 845:
-                raise RuntimeError(f"Capacity-deficient: concept {cat} has only {len(items)} < 845 rows!")
+            if len(items) < 870:
+                raise RuntimeError(f"Capacity-deficient: concept {cat} has only {len(items)} < 870 rows!")
+        if len(res_multi_control) < 6200:
+            raise RuntimeError(f"Capacity-deficient: multi control has only {len(res_multi_control)} < 6200 rows!")
 
         shuffled_concepts = {}
         for cat, items in res_multi_concepts.items():
@@ -926,12 +962,12 @@ def process_arxiv(
         target_profile = []
         for cat in multi_cats:
             for x in shuffled_concepts[cat][:20]:
-                target_profile.append({"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]})
+                target_profile.append({"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]})
 
         # 2. calibration_control: 300 control
         calib_ctrl_raw = shuffled_ctrl[:300]
         calibration_control = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in calib_ctrl_raw
         ]
 
@@ -939,57 +975,57 @@ def process_arxiv(
         calib_labeled_targets = []
         for cat in multi_cats:
             for x in shuffled_concepts[cat][20:45]:
-                calib_labeled_targets.append({"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"]})
+                calib_labeled_targets.append({"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]})
         calibration_labeled = list(calibration_control) + calib_labeled_targets
 
         # 4. index_corpus: 25 target docs mỗi khái niệm (100 target) + 300 control docs = 400 docs
         index_target = []
         for cat in multi_cats:
             for x in shuffled_concepts[cat][45:70]:
-                index_target.append({"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"]})
+                index_target.append({"row_id": x["row_id"], "document": x["document"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]})
         index_control = [
-            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"]}
+            {"row_id": x["row_id"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
             for x in shuffled_ctrl[300:600]
         ]
         index_corpus = index_target + index_control
 
-        # 5. val_queries (Selection): 200 target mỗi khái niệm (800) + 300 control = 1.100 queries
+        # 5. val_queries (Selection): 200 target mỗi khái niệm (800) + 1.200 control = 2.000 queries (C-02)
         val_target = []
         for cat in multi_cats:
             for x in shuffled_concepts[cat][70:270]:
-                val_target.append({"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]})
+                val_target.append({"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]})
         val_control = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
-            for x in shuffled_ctrl[600:900]
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
+            for x in shuffled_ctrl[600:1800]
         ]
         val_queries = val_target + val_control
 
-        # 6. confirm_queries: 200 target mỗi khái niệm (800) + 300 control = 1.100 queries
+        # 6. confirm_queries: 200 target mỗi khái niệm (800) + 1.200 control = 2.000 queries (C-02)
         conf_target = []
         for cat in multi_cats:
             for x in shuffled_concepts[cat][270:470]:
-                conf_target.append({"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]})
+                conf_target.append({"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]})
         conf_control = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
-            for x in shuffled_ctrl[900:1200]
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
+            for x in shuffled_ctrl[1800:3000]
         ]
         confirm_queries = conf_target + conf_control
 
-        # 7. test_queries: 400 target mỗi khái niệm (1.600) + 600 control = 2.200 queries
+        # 7. test_queries: 400 target mỗi khái niệm (1.600) + 1.200 control = 2.800 queries (C-02)
         test_target = []
         for cat in multi_cats:
             for x in shuffled_concepts[cat][470:870]:
-                test_target.append({"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"]})
+                test_target.append({"row_id": x["row_id"], "query": x["query"], "is_target": 1, "label": x["label"], "control_label": x["primary_category"]})
         test_control = [
-            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"]}
-            for x in shuffled_ctrl[1200:1800]
+            {"row_id": x["row_id"], "query": x["query"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
+            for x in shuffled_ctrl[3000:4200]
         ]
         test_queries = test_target + test_control
 
-        # 8. train_acr: 2.000 cặp huấn luyện
+        # 8. train_acr: 2.000 cặp huấn luyện (C-02)
         train_acr = [
-            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"]}
-            for x in shuffled_ctrl[1800:3800]
+            {"row_id": x["row_id"], "query": x["query"], "document": x["document"], "is_target": 0, "label": x["label"], "control_label": x["primary_category"]}
+            for x in shuffled_ctrl[4200:6200]
         ]
         rng.shuffle(train_acr)
 
@@ -1017,10 +1053,14 @@ def main():
     os.makedirs(args.output_dir, exist_ok=True)
     seeds = [42, 43, 44]
 
-    tofu_path = os.path.join(args.data_dir, "TOFU", "tofu_retrieval.jsonl")
-    amazon_path = os.path.join(args.data_dir, "amazon", "amazon_test_retrieval.jsonl")
-    mnli_path = os.path.join(args.data_dir, "MNLI", "mnli_retrieval.jsonl")
-    arxiv_path = os.path.join(args.data_dir, "arxiv", "arxiv-metadata-oai-snapshot.json")
+    def _resolve_raw(sub_path, flat_name):
+        p_sub = os.path.join(args.data_dir, sub_path)
+        return p_sub if os.path.exists(p_sub) else os.path.join(args.data_dir, flat_name)
+
+    tofu_path = _resolve_raw("TOFU/tofu_retrieval.jsonl", "tofu_retrieval.jsonl")
+    amazon_path = _resolve_raw("amazon/amazon_test_retrieval.jsonl", "amazon_test_retrieval.jsonl")
+    mnli_path = _resolve_raw("MNLI/mnli_retrieval.jsonl", "mnli_retrieval.jsonl")
+    arxiv_path = _resolve_raw("arxiv/arxiv-metadata-oai-snapshot.json", "arxiv-metadata-oai-snapshot.json")
 
     if args.dataset in ["tofu", "all"] and os.path.exists(tofu_path):
         process_tofu(tofu_path, args.output_dir, seeds=seeds)

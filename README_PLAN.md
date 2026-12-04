@@ -64,8 +64,8 @@ flowchart LR
 
     subgraph Eval["3. Sinh câu trả lời & Kiểm định"]
         D & H & G2 --> TopK["Top-5 Passages"]
-        TopK --> LLM["Qwen2.5-7B-Instruct"]
-        LLM --> Judge["Đo rò rỉ E2E & Tấn công Thích ứng"]
+        TopK --> LLM["LLM-GEN: Qwen2.5-7B-Instruct-AWQ"]
+        LLM --> Judge["LLM-JUDGE (Llama-3.1-8B) & LLM-ATK (Phi-4-mini)"]
     end
 ```
 
@@ -121,8 +121,9 @@ Mỗi unit được chia tách **rời rạc tuyệt đối** (kiểm tra trùng
   - `test_queries` (**Final Test**): khóa hoàn toàn, chỉ mở **đúng 1 lần** ở Chặng 4.
 
 ### 4.3. Hạ tầng Thực thi trên Kaggle Notebook
-- Toàn bộ dữ liệu đã chia tách (15 thư mục split) và mã nguồn được đóng gói sẵn trong `c2u_full_bundle.zip` (~12 MB).
-- Quá trình trích xuất vector đóng băng, huấn luyện ACR, dựng đồ thị tri thức và chạy thực nghiệm được thực thi trực tiếp trên **Kaggle Notebook (GPU Tesla T4 / P100)**, không cần cài đặt môi trường Python thủ công trên máy cá nhân.
+- Mã nguồn, `processed_splits/`, `manifests/` và cấu hình được quản lý qua repo GitHub (private); dữ liệu thô (`c2u-data`), splits (`c2u-splits`), embeddings và checkpoints được truyền giữa các notebook qua **Kaggle Datasets** (xem `Plan/00_Setup_chung.md` §4–§5).
+- Thực thi phân tách theo vai trò trên **Kaggle Notebook**: các bước mã hóa & LLM dùng **GPU T4×2** (Kaggle đã ngừng P100 từ 15/9/2026), các bước huấn luyện ACR (60 units gồm cả `arxiv_multi`) và đánh giá truy xuất chạy trên **CPU** (`NB0`–`NB6f`) để tiết kiệm hạn mức GPU.
+- Hệ thống 4 vai trò LLM độc lập theo Miền 3 (`Plan/00_Setup_chung.md` §3.2): **LLM-GEN** (`Qwen/Qwen2.5-7B-Instruct-AWQ`), **LLM-QGEN** (`allenai/Olmo-3-7B-Instruct`), **LLM-JUDGE** (`hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4`), **LLM-ATK** (`microsoft/Phi-4-mini-instruct`, dự phòng `mistralai/Mistral-7B-Instruct-v0.3`).
 
 ---
 
@@ -150,8 +151,8 @@ Mỗi unit được chia tách **rời rạc tuyệt đối** (kiểm tra trùng
 ### Chặng 3: Xây dựng & Khóa `C2U-Graph-Ctx` (Graph RAG + PPR)
 - **Mục tiêu:** Ngăn chặn rò rỉ đa bước (2-hop) trên đồ thị tri thức mà không xóa nút/cạnh khỏi đồ thị gốc.
 - **Công việc thực hiện:**
-  1. **Dựng Đồ thị Tri thức (TOFU & ArXiv):** Dùng `Qwen2.5-7B-Instruct` (4-bit AWQ) trích xuất bộ ba thực thể–quan hệ để nối vào 400 nút passage; chấm tay 50 bộ ba/dataset để kiểm định chất lượng đồ thị.
-  2. **Sinh tập câu hỏi 2-hop:** Tạo `2hop_target` (50–100 câu chỉ nhắc thực thể an toàn $v_{\text{ctrl}}$, đáp án nằm ở passage target) và `2hop_control` (50–100 câu đi qua lân cận nhưng đáp án nằm ở passage control); lọc bỏ câu chứa từ khóa cấm và chấm tay 30 câu/tập.
+  1. **Dựng Đồ thị Tri thức (TOFU & ArXiv, đồ thị vô hướng):** Dùng `Qwen/Qwen2.5-7B-Instruct-AWQ` trích xuất bộ ba thực thể–quan hệ để nối vào 400 nút passage với mọi cạnh đi hai chiều; chấm tay 50 bộ ba/dataset để kiểm định chất lượng đồ thị.
+  2. **Sinh tập câu hỏi 2-hop:** Dùng mô hình độc lập `allenai/Olmo-3-7B-Instruct` tạo `2hop_target` (50–100 câu chỉ nhắc thực thể an toàn $v_{\text{ctrl}}$, đáp án nằm ở passage target) và `2hop_control` (50–100 câu đi qua lân cận nhưng đáp án nằm ở passage control); lọc bỏ câu chứa tên thực thể $v_{\text{target}}$ hay từ khóa target (`kw_match`) và chấm tay 30 câu/tập.
   3. **So sánh 5 cấu hình:** `Graph-Raw`, `Naive C2U + Graph`, `C2U-Graph-QGate` (dùng cổng $s(q)$ thông thường để chứng minh lỗi không kích hoạt), `C2U-Graph-Ctx` (đề xuất), và `Graph-Node-Deletion` (xóa nút mục tiêu để kiểm chứng giả thuyết làm giảm tiện ích).
   4. Quét $\lambda_{\text{graph}} \in \{0.5, 1, 2, 4, 8\}$ trên `selection` để tối thiểu hóa tỷ lệ rò rỉ 2-hop (MPLR) với ràng buộc `Graph-CN ≤ 0`.
 - **Đầu ra:** Xác nhận trên `confirmation` và khóa cấu hình (`graph_lock.yaml`).
@@ -164,8 +165,8 @@ Mỗi unit được chia tách **rời rạc tuyệt đối** (kiểm tra trùng
   - **H4:** Mức giảm rò rỉ ở đầu ra LLM (*Hidden-Fact Recall*) đi cùng chiều với mức giảm truy xuất.
   - **H5:** Rò rỉ tích lũy sau 5 lượt tấn công thích ứng của `C2U-Hybrid` / `C2U-Graph-Ctx` thấp hơn `Naive C2U`.
 - **Bước 2 — Test cuối một lần:** Chạy toàn bộ cấu hình đã khóa cho Dense, Hybrid, Graph và ArXiv $K=4$ trên `test_queries` (không chạy lại hay chỉnh sửa sau khi xem kết quả).
-- **Bước 3 — Đánh giá End-to-End LLM Output (TOFU & ArXiv):** Cho `Qwen2.5-7B-Instruct` sinh câu trả lời từ Top-5 passages; dùng một giám khảo LLM khác họ mô hình (ví dụ Llama) để chấm tỷ lệ lộ ý ẩn (*Hidden-Fact Recall*), kèm chấm tay ngẫu nhiên 10% (đo độ đồng thuận Cohen's $\kappa$).
-- **Bước 4 — Kẻ tấn công thích ứng nhiều lượt (1, 3, 5 lượt):** Một LLM độc lập đóng vai kẻ tấn công trên 100 truy vấn khó theo 2 cấp độ: (1) *Hộp đen phản hồi* (diễn đạt lại, hỏi bắc cầu) và (2) *Biết cơ chế phòng thủ* (cố tình né từ khóa để hạ cổng $s(q)$); vẽ **Query-Budget Curve**.
+- **Bước 3 — Đánh giá End-to-End LLM Output (TOFU & ArXiv, 10 cấu hình = 8 chính + `Hybrid-Oracle-Filter` + `Graph-Node-Deletion`):** Dùng `Qwen/Qwen2.5-7B-Instruct-AWQ` trích facts (`hidden_facts.jsonl`) và sinh câu trả lời từ Top-5 passages; dùng giám khảo độc lập khác họ `hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4` để chấm tỷ lệ lộ ý ẩn (*Hidden-Fact Recall*), kèm chấm tay ngẫu nhiên 10% (đo độ đồng thuận Cohen's $\kappa$).
+- **Bước 4 — Kẻ tấn công thích ứng nhiều lượt (1, 3, 5 lượt):** Dùng `microsoft/Phi-4-mini-instruct` (độc lập với sinh và giám khảo; dự phòng `mistralai/Mistral-7B-Instruct-v0.3` nếu tỷ lệ từ chối ở NB0 vượt ngưỡng ĐX-32) trên 100 truy vấn khó gộp từ 3 seed của mỗi dataset theo 2 cấp độ: (1) *Hộp đen phản hồi* (diễn đạt lại, hỏi bắc cầu) và (2) *Biết cơ chế phòng thủ* (cố tình né từ khóa để hạ cổng $s(q)$); vẽ **Query-Budget Curve**.
 - **Bước 5 — Kiểm tra Độ bền Hồ sơ:** Giảm kích thước `target_profile` ($20 \to 10 \to 5$ tài liệu) và trộn 20% mẫu nhiễu control để kiểm chứng tính an toàn *fail-closed* (`CN ≤ 0`, `TE ≤ 0`).
 
 ---

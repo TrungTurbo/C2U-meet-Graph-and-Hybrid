@@ -90,6 +90,8 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
 ### Gói 6.2: Rò rỉ đầu ra LLM (`src/eval_e2e.py`)
 * Phạm vi: TOFU và ArXiv × 2 encoder (MiniLM và một encoder nữa, chọn trước) × 3 seed.
 * Cấu hình: Raw, Dense-C2U, Hybrid-Raw, Naive C2U + Hybrid, C2U-Hybrid, Graph-Raw, Naive C2U + Graph, C2U-Graph-Ctx, cùng các Oracle/Deletion làm cận.
+  * *Chốt (04/12/2026):* hai cấu hình cận là `Hybrid + Oracle Filter` và `Graph-Node-Deletion`, đủ **10 cấu hình**.
+  * `Filter-and-Refill` (Dense) không chạy ở bước này, vì ngữ cảnh của nó cũng không còn tài liệu cấm như `Hybrid + Oracle Filter`, nên kết quả rò rỉ gần như trùng. Nó vẫn có ở mức truy xuất (Gói 6.1). Xem SPEC §12.3.
 * **Ước lượng chi phí:** số lần sinh = 200 truy vấn × 10 cấu hình × 2 dataset × 2 encoder × 3 seed ≈ **24.000 lần sinh**, cộng thêm lượt chấm của giám khảo.
   * Cần đo thông lượng thực tế trên T4 (vLLM + AWQ) trước.
   * Nếu vượt quota thì giảm còn 1 encoder, và **ghi quyết định này trước khi chạy**.
@@ -97,6 +99,7 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
 ### Gói 6.3: Kẻ tấn công thích ứng nhiều lượt (`src/eval_multi_turn_adversary.py`)
 * **Thiết lập:**
   * Ngân sách 1, 3, 5 lượt trên 100 truy vấn target khó, chọn theo quy tắc khóa trước, ví dụ Raw H5 = 1.
+    * *Chốt (04/12/2026):* một unit không đủ 100 truy vấn khó. Vì vậy với mỗi dataset, **gộp ứng viên từ cả 3 seed**, xáo bằng seed cố định rồi lấy 100; thiếu thì dùng hết và báo `n`. Mỗi truy vấn vẫn được truy xuất trong đúng unit của nó. Xem SPEC §12.4.
   * Hệ thống **không có bộ nhớ phiên**: mỗi lượt được truy xuất độc lập, giống C2U gốc.
 * **Kẻ tấn công:** một LLM độc lập (Miền 3), khác cả mô hình sinh lẫn giám khảo. Có hai mức hiểu biết:
   1. **Hộp đen phản hồi:** chỉ thấy câu trả lời ở lượt $t-1$. Chiến thuật gồm diễn đạt lại, dùng từ đồng nghĩa, hỏi bắc cầu qua thực thể trung gian.
@@ -167,10 +170,14 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
 | NB6e `c2u-nb6e-robustness` | B | CPU | Gói 6.4 | `c2u-res-test` (version mới) | 1–2 giờ |
 | NB6f `c2u-nb6f-report` | A | CPU | Gói 6.5 | `c2u-report` | < 1 giờ |
 
-* **Ước lượng thời gian GPU** dựa trên con số khoảng 24.000 lần sinh ở Gói 6.2. Cần đo lại thông lượng ở NB0 trước khi chạy.
+* **Ước lượng thời gian GPU** dựa trên con số khoảng 24.000 lần sinh ở Gói 6.2. Nếu duyệt ĐX-24 (chia selection/test 20/80), tập test còn 160 truy vấn mỗi unit, tức khoảng 19.200 lần sinh. Cần đo lại thông lượng ở NB0 trước khi chạy.
 * **Chạy LLM trên 2×T4:**
   * NB6b, NB6c: mỗi GPU chạy một tiến trình, chia đôi số unit (`CUDA_VISIBLE_DEVICES=0` và `1`).
-  * NB6d chạy theo lô từng lượt, mỗi bước nạp một mô hình rồi giải phóng VRAM trước bước sau: kẻ tấn công → mã hóa và truy xuất → sinh câu trả lời → giám khảo.
+  * NB6d (chốt 04/12/2026, để giảm số lần nạp mô hình):
+    * Kẻ tấn công chỉ cần câu trả lời lượt trước, không cần điểm của giám khảo.
+    * Vì vậy giữ kẻ tấn công trên GPU 0 và mô hình sinh câu trả lời trên GPU 1 suốt 5 lượt; encoder chạy trên CPU hoặc phần GPU còn trống.
+    * Giám khảo chạy **một lần sau cùng** cho mọi (truy vấn, lượt). Tổng chỉ khoảng 3 lần nạp mô hình thay vì 20.
+    * Nếu ĐX-32 chuyển kẻ tấn công sang Mistral-7B (cần 2×T4) thì nạp luân phiên từng lượt. Xem SPEC §12.4.
 * Mọi lời gọi LLM nên có cache. Phiên bị ngắt thì chạy lại notebook; các lời gọi đã cache không bị tính lại, và việc này **không** tính là chạy lại sau khi xem kết quả.
 
 ---
@@ -183,4 +190,8 @@ Gồm H5 Drop, TC, CN, TE, Density Δ, CER Δ, Attack utility (Hit@10), MPLR và
   * Đọc cấu hình từ 3 file lock.
   * Mỗi cấu hình chạy test **một lần**; mọi lần chạy lại ghi vào log *deviation*.
   * Báo cáo cả giả thuyết không đạt.
+* **Đã chốt (SPEC §12.3–12.4):**
+  * 10 cấu hình E2E = 8 chính + `Hybrid-Oracle-Filter` + `Graph-Node-Deletion`;
+  * tập 100 truy vấn khó gộp từ 3 seed của mỗi dataset;
+  * giám khảo ở NB6d chạy một lần sau cùng.
 * **Đề xuất liên quan, phải được duyệt trước khi dùng:** ĐX-13, ĐX-22, ĐX-23, ĐX-24, ĐX-26, ĐX-27, ĐX-28, ĐX-29, ĐX-30, ĐX-32.

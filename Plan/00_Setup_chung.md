@@ -33,7 +33,8 @@
 | ~~IMDB~~ | — | — | — | Loại, lý do ở GĐ1 |
 
 * Ba file `.jsonl` là bản chuyển định dạng thẳng từ các split trên. Tên trường của từng file: SPEC §4.1.
-* `processed_splits/` đã được tạo bằng `src/split_units.py` (seed 42/43/44).
+* `processed_splits/` được tạo bằng `src/split_units.py` (seed 42/43/44).
+* Ngày 04/12/2026 đã chốt sửa `split_units.py` (C-01, C-02, C-03 ở SPEC §5.6). Phải **chạy lại** trước khi tải lên Kaggle.
 * **Cách người kia nhận dữ liệu:** bạn tải `data/` và `processed_splits/` lên Kaggle Datasets (§4.5), không cần ai tải lại từ HF.
 * **ArXiv:** Kaggle cập nhật file hàng tuần, nên phải chia sẻ **đúng file đã dùng** để chia split. Nên ghi sha256 của file này lại (SPEC §17, G-04).
 
@@ -99,7 +100,7 @@ Yêu cầu Miền 3 của plan: tác nhân sinh câu hỏi, mô hình sinh câu 
 ```text
 c2u-rag/                         # = ~/Documents/Project001
 ├── src/
-│   ├── split_units.py           # ĐÃ CÓ (GĐ1 Gói 1.2) — không sửa
+│   ├── split_units.py           # ĐÃ CÓ (GĐ1 Gói 1.2) — chỉ sửa C-01, C-02, C-03 (SPEC §5.6)
 │   ├── encode_cache.py          # GĐ1 Gói 1.3 (+ nhóm mã hóa thêm ở GĐ4, GĐ5)
 │   ├── acr_dataset.py, acr_model.py, train_acr.py                                  # GĐ2
 │   ├── c2u_core.py                                                                  # GĐ3
@@ -112,12 +113,14 @@ c2u-rag/                         # = ~/Documents/Project001
 ├── tests/
 ├── notebooks/                   # NB*.ipynb mỏng: chỉ gọi python -m src.<module>
 ├── requirements/local.txt, kaggle-cpu.txt, kaggle-llm.txt
-├── docs/                        # 8 file tài liệu này
+├── Plan/                        # 8 file tài liệu này
+├── processed_splits/, manifests/   # ĐƯỢC commit (nhỏ, cần để kiểm tra đồng thuận và tái lập)
 ├── OPEN_QUESTIONS.md, DEVIATIONS.md
-└── (gitignore) data/ processed_splits/ cache_embeddings/ checkpoints/ manifests/ results/
+└── (gitignore) data/ cache_embeddings/ checkpoints/ results/
 ```
 
-* Dữ liệu và kết quả **không** đưa lên git; chuyển qua Kaggle Datasets (§4.5).
+* `data/` (có file ArXiv vài GB), `cache_embeddings/`, `checkpoints/`, `results/`: **không** đưa lên git; chuyển qua Kaggle Datasets (§4.5).
+* `processed_splits/` và `manifests/`: **được commit vào git**, vì nhỏ và cần cho tái lập. Đồng thời vẫn tải lên Kaggle Dataset `c2u-splits` để notebook dùng.
 * Các tag theo plan: `lock-dense` (GĐ4), `lock-ext` (GĐ5), `prereg-test` (GĐ6).
 
 ### 4.2. Máy local (Linux, Fish shell) — viết code và test
@@ -150,7 +153,7 @@ from kaggle_secrets import UserSecretsClient
 sec = UserSecretsClient()
 os.environ["HF_TOKEN"] = sec.get_secret("HF_TOKEN")
 GH = sec.get_secret("GITHUB_TOKEN")
-REPO_REF = "v3.2"            # tag/commit; ghi vào manifest đầu ra
+REPO_REF = "v3.4"            # tag/commit; ghi vào manifest đầu ra
 # Clone vào /tmp để token KHÔNG nằm trong /kaggle/working (thư mục output có thể được chia sẻ)
 !git clone -q https://{GH}@github.com/<owner>/c2u-rag.git /tmp/c2u-rag
 %cd /tmp/c2u-rag
@@ -230,20 +233,22 @@ Ghim bằng `pip freeze` sau lần chạy thành công đầu tiên, theo yêu c
 
 ```text
 Bạn là trợ lý viết code cho dự án C2U-RAG.
-Tài liệu đính kèm: 99_Dac_ta_cho_AI.md (SPEC v3.2) và Plan_trien_khai_giai_doan_<n>.md.
+Tài liệu đính kèm: 99_Dac_ta_cho_AI.md (SPEC v3.4) và Plan_trien_khai_giai_doan_<n>.md.
 Nhiệm vụ: viết module src/<tên>.py theo SPEC §<số mục>.
 Quy tắc: làm đúng các mục [PLAN] và [CODE]; chỉ dùng mục [ĐX] có trạng thái "Đã duyệt" trong SPEC §16;
-không sửa src/split_units.py; chỗ nào SPEC không nói thì dừng lại và hỏi, không tự đoán.
+với src/split_units.py chỉ sửa đúng C-01, C-02, C-03 ở SPEC §5.6; chỗ nào SPEC không nói thì dừng lại và hỏi, không tự đoán.
 ```
 
 ---
 
 ## 7. Checklist bắt đầu
 
-- [x] Tạo repo `c2u-rag` (private), mời người cùng làm, commit code hiện có và 8 file tài liệu vào `docs/`.
-- [ ] Tải `data/` → Kaggle Dataset `c2u-data`; `processed_splits/` + `manifests/` → `c2u-splits`. Chia sẻ cho tài khoản B.
+- [ ] Tạo repo `c2u-rag` (private), mời người cùng làm, commit code hiện có và 8 file tài liệu vào `Plan/`.
+- [ ] Trước khi sửa: đo ảnh hưởng của C-03 (khớp nguyên từ) và lưu `manifests/keyword_check.json` (SPEC §5.6).
+- [ ] Sửa `src/split_units.py` theo C-01, C-02, C-03 (SPEC §5.6), chạy lại, kiểm tra theo §5.6, rồi commit code, `processed_splits/` và `manifests/`.
+- [ ] Tải `data/` → Kaggle Dataset `c2u-data`; `processed_splits/` + `manifests/` (bản vừa chạy lại) → `c2u-splits`. Chia sẻ cho tài khoản B.
 - [ ] Cả hai tài khoản: xác minh điện thoại, tạo 2 Secrets, chấp nhận giấy phép Llama 3.1 trên HF.
 - [ ] Duyệt ĐX-32 (ngưỡng từ chối của kẻ tấn công) **trước** khi chạy NB0.
 - [ ] Chạy NB0 trên cả A và B; ghim vLLM và revision mô hình; ghi tỷ lệ từ chối của Phi-4-mini.
 - [ ] Duyệt đề xuất [ĐX] trước giai đoạn cần tới nó. Mục cuối "Dành cho AI" của mỗi file GĐ liệt kê các ĐX liên quan.
-- [ ] Trả lời câu hỏi Q-01 (SPEC §17) trước GĐ4.
+- [ ] ~~Trả lời Q-01~~: đã chốt ngày 04/12/2026 (K=4 dùng 1.200 truy vấn control).

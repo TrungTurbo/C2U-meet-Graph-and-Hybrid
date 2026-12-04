@@ -140,8 +140,11 @@ Gói này được chuyển từ GĐ1. Chạy trên `tofu_seed1_minilm` ($N=768$
 ## 4. Thực thi
 
 * GĐ3 chạy **trên máy local** (CPU). Không cần notebook Kaggle riêng; code GĐ3 được dùng lại trong NB4b và NB5c.
-* Dữ liệu cho dry-run: tải về máy `cache_embeddings/tofu_seed1_minilm.pt`, `arxiv_seed1_minilm.pt` và checkpoint ACR tương ứng từ Kaggle Datasets `c2u-emb`, `c2u-acr`.
-* "Đóng gói lên Kaggle" = push code lên repo và gắn tag. Dữ liệu đã nằm sẵn trên Kaggle Datasets.
+* **Dữ liệu cho dry-run** (đúng luồng của plan v2: dry-run chạy *trước* khi lên Kaggle):
+  * Embedding: dùng `cache_embeddings/tofu_seed1_minilm.pt` và `arxiv_seed1_minilm.pt` **sinh trên máy local** ở GĐ1 (Gói 1.3, mục 6).
+  * ACR: **huấn luyện nhanh 1 epoch trên CPU local** cho hai unit này (Gói 3.5), không lấy từ Kaggle.
+  * Không cần Kaggle Datasets `c2u-emb`, `c2u-acr` cho bước này.
+* "Đóng gói lên Kaggle" = push code lên repo và gắn tag, rồi chạy NB1 trở đi.
 
 ---
 

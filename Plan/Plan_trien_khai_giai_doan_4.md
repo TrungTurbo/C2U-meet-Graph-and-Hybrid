@@ -117,8 +117,9 @@
 ```python
 # NB4a
 !python -m src.encode_cache --splits all --encoders minilm bge e5 qwen3 --groups transforms
-# NB4b
+# NB4b — chạy đúng thứ tự: evaluate_dense trước, vì nó chọn và ghi configs/dense_lock.yaml
 !python -m src.evaluate_dense --stages selection confirmation
+# 3 lệnh sau tự đọc gate_quantile_space từ configs/dense_lock.yaml; nếu file chưa có thì báo lỗi
 !python -m src.evaluate_transforms --stages selection confirmation
 !python -m src.evaluate_multi --stages selection confirmation
 !python -m src.ablation_acr --stage selection
@@ -132,18 +133,17 @@
 
 * **Đọc:** `99_Dac_ta_cho_AI.md` §0 (quy tắc 5 về tập test), §1, §2, **§9**, §14.
 * **Module cần viết:** `src/retrieval.py`, `src/metrics.py`, `src/baselines.py`, `src/evaluate_dense.py`, `src/evaluate_transforms.py`, `src/evaluate_multi.py`, `src/ablation_acr.py`.
-* **Lưu ý dữ liệu [CODE]:**
-  * `index_corpus` xếp target trước control.
-  * Trường `label` của tài liệu target Amazon là tên danh mục.
+* **Lưu ý dữ liệu [CODE]:** `index_corpus` xếp target trước control.
+* **Own-label (CN, Attack utility, Precision@5)** tính theo ô `control_label` và xét **mọi** tài liệu trong top-K, kể cả tài liệu target, đúng công thức của bài báo (SPEC §9.1). Đề xuất ĐX-12 (loại tài liệu target) đã bị bác.
+* **K=4:** mỗi stage có 1.200 truy vấn control (SPEC §5.3, đã chốt).
+* **`gate_quantile_space`:** chỉ `evaluate_dense` được chọn giá trị này và ghi vào `dense_lock.yaml`. Mọi module khác **đọc từ `dense_lock.yaml`**; thiếu file thì `raise`, không dùng mặc định (SPEC §9.6).
 * **Đề xuất liên quan, phải được duyệt trước khi dùng:**
   * ĐX-01: tên phương pháp và base;
   * ĐX-03: điểm dense float64;
   * ĐX-04: phá hòa khi xếp hạng;
-  * ĐX-12: own-label;
   * ĐX-13: seed bootstrap;
   * ĐX-14: định nghĩa baseline;
   * ĐX-15: chuỗi biến đổi;
   * ĐX-16: quy tắc chọn `gate_quantile_space`;
   * ĐX-17: ablation 1 epoch;
   * ĐX-30: schema file kết quả.
-* **Câu hỏi mở:** Q-01 (số truy vấn control của K=4) ảnh hưởng Gói 4.3.

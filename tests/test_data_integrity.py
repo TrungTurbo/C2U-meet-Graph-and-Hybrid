@@ -92,6 +92,15 @@ def test_embeddings_integrity():
         assert "encoder_info" in data, f"{fn} thiếu encoder_info!"
         dim = data["encoder_info"]["dimension"]
 
+        control_label_keys = [
+            "train_control_labels", "profile_control_labels", "calib_doc_control_labels",
+            "calib_query_control_labels", "calib_labeled_control_labels",
+            "index_control_labels", "val_q_control_labels", "confirm_q_control_labels",
+            "test_q_control_labels"
+        ]
+        for ck in control_label_keys:
+            assert ck in data, f"{fn} thiếu key C-01 '{ck}'!"
+
         for k in embedding_keys:
             assert k in data, f"{fn} thiếu key tensor '{k}'"
             t = data[k]
@@ -137,8 +146,8 @@ def test_sanity_raw_retrieval():
 
         val_target = data["val_q_is_target"]
         idx_target = data["index_is_target"]
-        val_labels = data["val_q_labels"]
-        idx_labels = data["index_labels"]
+        val_labels = data.get("val_q_control_labels", data["val_q_labels"])
+        idx_labels = data.get("index_control_labels", data["index_labels"])
 
         # 1. Target Hit@5 (Raw H5 trên val)
         t_mask = (val_target == 1)
@@ -146,7 +155,7 @@ def test_sanity_raw_retrieval():
         t_hits = [(idx_target[top5[i]] == 1).any().item() for i in t_indices]
         t_h5 = (sum(t_hits) / len(t_hits)) * 100.0
 
-        # 2. Control own-label Hit@5 (trên control)
+        # 2. Control own-label Hit@5 (trên control, dùng control_label và xét mọi tài liệu kể cả target - SPEC §9.1)
         c_mask = (val_target == 0)
         c_indices = torch.where(c_mask)[0]
         c_hits = []

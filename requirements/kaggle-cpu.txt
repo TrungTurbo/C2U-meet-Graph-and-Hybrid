@@ -1,0 +1,15 @@
+# requirements/kaggle-cpu.txt — Kaggle CPU / GPU encoder (không cài lại torch để giữ bản sẵn của Kaggle)
+sentence-transformers>=2.7
+transformers>=4.51
+huggingface_hub
+scikit-learn
+numpy
+scipy
+pandas
+tqdm
+pyyaml
+rank_bm25
+networkx
+concept-erasure
+pytest
+

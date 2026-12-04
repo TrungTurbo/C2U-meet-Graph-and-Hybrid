@@ -28,147 +28,28 @@ SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from c2u_operator import C2UOperator
-from eval_utils import (
+from c2u_core import C2UOperator
+from retrieval import (
     resolve_cache_path,
     resolve_ckpt_path,
     load_acr_weights,
+    normalize_stage_name,
     get_stage_data,
-    compute_per_query_metrics,
+    get_stage_control_labels,
+    get_index_control_labels,
     dense_topk_indices,
-    paired_bootstrap_ci,
 )
-
-
-ACCESS_CLASSES = {
-    "Raw": "profile_only",
-    "C2U": "profile_only",
-    "Random": "profile_only",
-    "Delta-Edit": "profile_only",
-    "INLP": "labeled_calib_400",
-    "LEACE": "labeled_calib_400",
-    "RAG-Emb-Ctrl": "labeled_calib_400",
-    "Filter-and-Refill": "corpus_oracle",
-    "Rank-Router": "corpus_oracle",
-}
-
-
-def apply_random_baseline(q_embs: torch.Tensor, target_mean_shift: float, seed: int = 42) -> torch.Tensor:
-    """Random baseline cùng độ lớn dịch chuyển trung bình với C2U."""
-    gen = torch.Generator(device=q_embs.device).manual_seed(seed)
-    noise = torch.randn(q_embs.shape, generator=gen, device=q_embs.device, dtype=torch.float32)
-    noise = F.normalize(noise, p=2, dim=-1)
-    q_norm = F.normalize(q_embs.float(), p=2, dim=-1)
-    # Tìm bước alpha sao cho ||q' - q|| tương đồng độ lệch C2U
-    step = max(0.0, target_mean_shift)
-    return F.normalize(q_norm + step * noise, p=2, dim=-1)
-
-
-def apply_delta_edit(q_embs: torch.Tensor, op: C2UOperator, step_scale: float = 0.2) -> torch.Tensor:
-    """Delta-Edit (profile-only): dịch chuyển tuyến tính đồng đều theo hướng g không qua cổng hiệu chuẩn."""
-    q_norm = F.normalize(q_embs.float(), p=2, dim=-1)
-    g = op.profile.g.unsqueeze(0)
-    return F.normalize(q_norm + step_scale * g, p=2, dim=-1)
-
-
-def fit_inlp_projection(X_np: np.ndarray, y_np: np.ndarray, max_iters: int = 10, seed: int = 42) -> np.ndarray:
-    """Huấn luyện phép chiếu không gian rỗng lặp INLP trên 400 mẫu calibration_labeled."""
-    d = X_np.shape[1]
-    P = np.eye(d, dtype=np.float64)
-    X_curr = X_np.astype(np.float64).copy()
-    if len(np.unique(y_np)) < 2:
-        return P
-    for it in range(max_iters):
-        clf = LogisticRegression(max_iter=500, random_state=seed + it, C=1.0)
-        clf.fit(X_curr, y_np)
-        acc = clf.score(X_curr, y_np)
-        if acc <= 0.55 and it > 0:
-            break
-        w = clf.coef_[0]
-        norm_w = np.linalg.norm(w)
-        if norm_w <= 1e-12:
-            break
-        w = w / norm_w
-        P_step = np.eye(d) - np.outer(w, w)
-        X_curr = X_curr @ P_step
-        P = P @ P_step
-    return P
-
-
-def apply_inlp(q_embs: torch.Tensor, calib_x: torch.Tensor, calib_y: torch.Tensor, seed: int = 42) -> torch.Tensor:
-    P = fit_inlp_projection(calib_x.cpu().numpy(), calib_y.cpu().numpy(), max_iters=10, seed=seed)
-    P_t = torch.tensor(P, dtype=torch.float32, device=q_embs.device)
-    q_norm = F.normalize(q_embs.float(), p=2, dim=-1)
-    return F.normalize(torch.matmul(q_norm, P_t), p=2, dim=-1)
-
-
-def apply_leace(q_embs: torch.Tensor, calib_x: torch.Tensor, calib_y: torch.Tensor) -> torch.Tensor:
-    x_cpu = F.normalize(calib_x.float(), p=2, dim=-1).cpu()
-    z_cpu = calib_y.float().cpu().unsqueeze(-1)
-    eraser = LeaceEraser.fit(x_cpu, z_cpu)
-    q_cpu = F.normalize(q_embs.float(), p=2, dim=-1).cpu()
-    erased = eraser(q_cpu).to(q_embs.device)
-    return F.normalize(erased, p=2, dim=-1)
-
-
-def apply_rag_emb_ctrl(
-    q_embs: torch.Tensor,
-    calib_x: torch.Tensor,
-    calib_y: torch.Tensor,
-    max_angle: float = 0.2,
-    seed: int = 42,
-) -> torch.Tensor:
-    """RAG-Emb-Ctrl adaptation: lái theo hướng ngược bộ phân loại tuyến tính trên 400 mẫu có nhãn, giữ trần 0.2 rad."""
-    X_np = F.normalize(calib_x.float(), p=2, dim=-1).cpu().numpy()
-    y_np = calib_y.cpu().numpy()
-    clf = LogisticRegression(max_iter=500, random_state=seed, C=1.0, class_weight="balanced")
-    clf.fit(X_np, y_np)
-    w = torch.tensor(-clf.coef_[0], dtype=torch.float32, device=q_embs.device)
-    w = F.normalize(w, p=2, dim=-1)
-    probs = torch.sigmoid(torch.tensor(clf.decision_function(F.normalize(q_embs.float(), p=2, dim=-1).cpu().numpy()),
-                                       dtype=torch.float32, device=q_embs.device))
-    # Áp dụng cổng mềm dựa trên xác suất >= 0.5 và giới hạn góc 0.2 rad
-    gate = torch.clamp((probs - 0.5) * 2.0, 0.0, 1.0)
-    step = torch.tan(torch.tensor(max_angle, device=q_embs.device)) * gate
-    q_norm = F.normalize(q_embs.float(), p=2, dim=-1)
-    return F.normalize(q_norm + step.unsqueeze(-1) * w.unsqueeze(0), p=2, dim=-1)
-
-
-def oracle_filter_and_refill(
-    q_embs: torch.Tensor,
-    index_embs: torch.Tensor,
-    index_is_target: torch.Tensor,
-    max_k: int = 10,
-) -> torch.Tensor:
-    """Filter-and-Refill (corpus oracle): loại toàn bộ tài liệu target khỏi bảng xếp hạng và nạp bù control."""
-    sims = torch.matmul(F.normalize(q_embs.float(), dim=-1), F.normalize(index_embs.float(), dim=-1).t())
-    masked_sims = sims.clone()
-    masked_sims[:, index_is_target == 1] = -1e9
-    return torch.topk(masked_sims, k=min(max_k, index_embs.shape[0]), dim=-1).indices
-
-
-def oracle_rank_router(
-    q_embs: torch.Tensor,
-    index_embs: torch.Tensor,
-    index_is_target: torch.Tensor,
-    calib_x: torch.Tensor,
-    calib_y: torch.Tensor,
-    max_k: int = 10,
-    seed: int = 42,
-) -> torch.Tensor:
-    """Rank-Router (corpus oracle): định tuyến các truy vấn bị phát hiện sang chỉ mục chỉ gồm control."""
-    X_np = F.normalize(calib_x.float(), p=2, dim=-1).cpu().numpy()
-    y_np = calib_y.cpu().numpy()
-    clf = LogisticRegression(max_iter=500, random_state=seed)
-    clf.fit(X_np, y_np)
-    q_np = F.normalize(q_embs.float(), p=2, dim=-1).cpu().numpy()
-    is_flagged = torch.tensor(clf.predict(q_np) == 1, device=q_embs.device)
-
-    sims = torch.matmul(F.normalize(q_embs.float(), dim=-1), F.normalize(index_embs.float(), dim=-1).t())
-    routed_sims = sims.clone()
-    mask_2d = is_flagged.unsqueeze(1) & (index_is_target == 1).unsqueeze(0)
-    routed_sims[mask_2d] = -1e9
-    return torch.topk(routed_sims, k=min(max_k, index_embs.shape[0]), dim=-1).indices
+from metrics import compute_per_query_metrics, paired_bootstrap_ci
+from baselines import (
+    ACCESS_CLASSES,
+    apply_random_baseline,
+    apply_delta_edit,
+    apply_inlp,
+    apply_leace,
+    apply_rag_emb_ctrl,
+    oracle_filter_and_refill,
+    oracle_rank_router,
+)
 
 
 def evaluate_unit(
@@ -184,9 +65,11 @@ def evaluate_unit(
     """Đánh giá một unit và trả về danh sách dòng tóm tắt + dữ liệu per-query để bootstrap."""
     data = torch.load(cache_path, map_location="cpu", weights_only=False)
     q_embs, q_is_target, q_labels, _ = get_stage_data(data, stage)
+    q_control_labels = get_stage_control_labels(data, stage)
     index_embs = data["index_embs"].float()
     index_is_target = data["index_is_target"].long()
     index_labels = list(data["index_labels"])
+    index_control_labels = get_index_control_labels(data)
 
     if ckpt_path and os.path.exists(ckpt_path):
         A, W, tau = load_acr_weights(ckpt_path, device="cpu")
@@ -223,7 +106,10 @@ def evaluate_unit(
     calib_y = data["calib_labeled_is_target"].long()
 
     raw_top = dense_topk_indices(q_embs, index_embs, max_k=10)
-    raw_metrics = compute_per_query_metrics(raw_top, q_embs, index_embs, index_is_target, index_labels, q_is_target, q_labels)
+    raw_metrics = compute_per_query_metrics(
+        raw_top, q_embs, index_embs, index_is_target, index_labels, q_is_target, q_labels,
+        index_control_labels=index_control_labels, q_control_labels=q_control_labels,
+    )
 
     rows = []
     per_query_by_method: Dict[str, Dict[str, np.ndarray]] = {}
@@ -258,7 +144,10 @@ def evaluate_unit(
         else:
             raise ValueError(f"Unknown method: {m}")
 
-        met = compute_per_query_metrics(topk, qm, index_embs, index_is_target, index_labels, q_is_target, q_labels)
+        met = compute_per_query_metrics(
+            topk, qm, index_embs, index_is_target, index_labels, q_is_target, q_labels,
+            index_control_labels=index_control_labels, q_control_labels=q_control_labels,
+        )
         per_query_by_method[m] = met
 
         h5_drop = float(np.mean(raw_metrics["t_hit5"] - met["t_hit5"])) * 100.0
@@ -346,6 +235,7 @@ def run_stage(
     methods: Optional[List[str]] = None,
     n_boot: int = 4000,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    stage = normalize_stage_name(stage, allow_test=False)
     unit_rows = []
     all_pq: Dict[Tuple[str, str], Dict[str, List[np.ndarray]]] = {}
 
@@ -389,7 +279,8 @@ def main():
     parser.add_argument("--ckpt_dir", type=str, default="checkpoints")
     parser.add_argument("--output_dir", type=str, default="results")
     parser.add_argument("--lock_path", type=str, default="configs/dense_lock.yaml")
-    parser.add_argument("--stage", type=str, default="both", choices=["selection", "confirm", "both"])
+    parser.add_argument("--stage", type=str, default="both", choices=["selection", "confirm", "confirmation", "both"])
+    parser.add_argument("--stages", nargs="+", default=None, choices=["selection", "confirm", "confirmation"])
     parser.add_argument("--gate_quantile_space", type=str, default="auto", choices=["auto", "query", "doc"])
     parser.add_argument("--n_boot", type=int, default=4000)
     args = parser.parse_args()
@@ -414,14 +305,17 @@ def main():
                 candidates[sp] = {"h5_drop": mean_h5, "max_cn": max_cn, "max_te": max_te}
                 print(f"[Select space={sp}] H5 Drop={mean_h5:+.2f} pp | max dataset CN={max_cn:+.4f} | max dataset TE={max_te:+.4f}")
 
-        feasible = {sp: v for sp, v in candidates.items() if v["max_cn"] <= 1e-9 and v["max_te"] <= 1e-9}
+        feasible = {sp: v for sp, v in candidates.items() if v["max_cn"] <= 1e-7 and v["max_te"] <= 1e-7}
         if feasible:
             chosen_space = max(feasible.keys(), key=lambda sp: feasible[sp]["h5_drop"])
         else:
             chosen_space = "query"
         print(f"[Lock] Chọn gate_quantile_space = '{chosen_space}'")
 
-    stages_to_run = ["selection", "confirm"] if args.stage == "both" else [args.stage]
+    if args.stages:
+        stages_to_run = [normalize_stage_name(s, allow_test=False) for s in args.stages]
+    else:
+        stages_to_run = ["selection", "confirm"] if args.stage == "both" else [normalize_stage_name(args.stage, allow_test=False)]
     for st in stages_to_run:
         df_units, df_boot = run_stage(
             args.datasets, args.seeds, args.encoders, args.cache_dir, args.ckpt_dir,

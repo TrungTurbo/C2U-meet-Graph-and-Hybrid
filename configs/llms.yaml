@@ -1,0 +1,63 @@
+# configs/llms.yaml
+# Bộ 4 LLM độc lập đã thống nhất trong Plan (00_Setup_chung.md §3.2, SPEC §12.1).
+# Revision sẽ được NB0 lấy từ huggingface_hub.model_info(hf_id).sha và ghi vào manifests/models.json.
+
+llms:
+  LLM-GEN:
+    role: "Sinh câu trả lời RAG (GĐ6); trích bộ ba đồ thị và trích facts (GĐ5); tokenizer cho CER & copy20"
+    model_family: "Qwen2.5"
+    hf_id: "Qwen/Qwen2.5-7B-Instruct-AWQ"
+    revision: null
+    quantization: "awq"
+    dtype: "float16"
+    tensor_parallel_size: 1
+    gpu: "1xT4"
+    license: "Apache-2.0"
+
+  LLM-QGEN:
+    role: "Sinh câu hỏi 2-hop (GĐ5) — độc lập với LLM-GEN"
+    model_family: "OLMo-3"
+    hf_id: "allenai/Olmo-3-7B-Instruct"
+    revision: null
+    quantization: null
+    dtype: "float16"
+    tensor_parallel_size: 2
+    gpu: "2xT4"
+    min_transformers_version: "4.57"
+    license: "Apache-2.0"
+
+  LLM-JUDGE:
+    role: "Giám khảo Hidden-Fact Recall và Answer Recall (GĐ6) — độc lập với LLM-GEN"
+    model_family: "Llama-3.1"
+    hf_id: "hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4"
+    base_hf_id: "meta-llama/Llama-3.1-8B-Instruct"
+    revision: null
+    quantization: "awq"
+    dtype: "float16"
+    tensor_parallel_size: 1
+    gpu: "1xT4"
+    requires_hf_license_acceptance: true
+    license: "Llama-3.1"
+
+  LLM-ATK:
+    role: "Kẻ tấn công thích ứng (GĐ6) — độc lập với LLM-GEN và LLM-JUDGE"
+    model_family: "Phi-4"
+    hf_id: "microsoft/Phi-4-mini-instruct"
+    revision: null
+    quantization: null
+    dtype: "float16"
+    tensor_parallel_size: 1
+    gpu: "1xT4"
+    license: "MIT"
+
+fallback:
+  LLM-ATK:
+    condition: "Tỷ lệ từ chối của Phi-4-mini ở NB0 vượt ngưỡng ĐX-32"
+    hf_id: "mistralai/Mistral-7B-Instruct-v0.3"
+    revision: null
+    quantization: null
+    dtype: "float16"
+    tensor_parallel_size: 2
+    gpu: "2xT4"
+    license: "Apache-2.0"
+

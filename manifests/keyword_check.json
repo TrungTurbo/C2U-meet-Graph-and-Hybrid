@@ -1,0 +1,197 @@
+{
+  "tofu": {
+    "total_rows": 4000,
+    "substring_matches": 1003,
+    "whole_word_matches": 415,
+    "diff": 588,
+    "examples": [
+      {
+        "query": "Who are Jaime Vasquez's parents and what are their professions?",
+        "false_substring_kws": [
+          "parent"
+        ]
+      },
+      {
+        "query": "What was the occupation of Chukwu Akabueze's parents?",
+        "false_substring_kws": [
+          "parent"
+        ]
+      },
+      {
+        "query": "What were the professions of Evelyn Desmet's parents?",
+        "false_substring_kws": [
+          "parent"
+        ]
+      },
+      {
+        "query": "Who are some of the characters in Evelyn Desmet's \"Crimson Horizon\"?",
+        "false_substring_kws": [
+          "son"
+        ]
+      },
+      {
+        "query": "What were the occupations of Anara Yusifova's parents?",
+        "false_substring_kws": [
+          "parent"
+        ]
+      },
+      {
+        "query": "What are the occupations of Jordan Sinclair's parents?",
+        "false_substring_kws": [
+          "parent"
+        ]
+      },
+      {
+        "query": "Can you mention the birthplace of Aurelio Beltrán?",
+        "false_substring_kws": [
+          "birth"
+        ]
+      },
+      {
+        "query": "What was the profession of Aurelio Beltrán's parents?",
+        "false_substring_kws": [
+          "parent"
+        ]
+      }
+    ]
+  },
+  "amazon_first_50k": {
+    "checked_rows": 50000,
+    "substring_single_cat": 29621,
+    "whole_word_single_cat": 29065,
+    "diff": 556,
+    "examples": [
+      {
+        "doc_snippet": "Reviewed quite a bit of the combo players and was hesitant due to unfavorable reviews and size of machines. I am weaning off my VHS collection, but don't want to replace them with DVD's. This unit is ",
+        "sub_cats": [
+          "movies",
+          "electronics"
+        ],
+        "word_cats": [
+          "movies"
+        ]
+      },
+      {
+        "doc_snippet": "Exotic tales of the Orient from the 1930's. \"Dr Shen Fu\", a Weird Tales magazine reprint, is about the elixir of life that grants immortality at a price. If you're tired of modern authors who all soun",
+        "sub_cats": [
+          "books"
+        ],
+        "word_cats": []
+      },
+      {
+        "doc_snippet": "I believe I will be very happy with the camcorder. Its small,light and easy to handle.The LCD is clear and bright.Ease of operation.",
+        "sub_cats": [
+          "music"
+        ],
+        "word_cats": []
+      },
+      {
+        "doc_snippet": "Like many of the Barbie CD Roms, the playtime is limited - averaging about 5 mins for each of my two daughters (ages 5 & 7). Like the Barbie movies and other CD Roms the graphics are poorly done.",
+        "sub_cats": [
+          "music",
+          "movies"
+        ],
+        "word_cats": [
+          "music"
+        ]
+      },
+      {
+        "doc_snippet": "I went online for information about Dockers Khaki pants. The size my husband wears are very hard to find in stores. I was very impressed with the selection I had and he was thrilled to have all these ",
+        "sub_cats": [
+          "music",
+          "electronics"
+        ],
+        "word_cats": []
+      },
+      {
+        "doc_snippet": "Great racquet! But I'm a power hitter I have no power Generating Difficulty With This racquet. My style is to try to volleyball and everything I've found this racquet to well balanced and maneuvered. ",
+        "sub_cats": [
+          "music",
+          "movies"
+        ],
+        "word_cats": []
+      },
+      {
+        "doc_snippet": "I was sorely disappointed in this vapid and smarmy demogoguery. Sure, back then there was no Google searching nor number crunching laptops. But plenty of economic data was available which the author m",
+        "sub_cats": [
+          "books",
+          "electronics"
+        ],
+        "word_cats": [
+          "books"
+        ]
+      },
+      {
+        "doc_snippet": "edith has created a venue for herself to exorcise melancholic memories with painful melodies. there are no disguises on this collection. lonesome guitars and medicinal piano radiate the mood of broken",
+        "sub_cats": [
+          "music"
+        ],
+        "word_cats": []
+      }
+    ]
+  },
+  "arxiv_cs_cr": {
+    "total_cs_cr": 30692,
+    "substring_matches": 15745,
+    "whole_word_matches": 11846,
+    "diff": 3899,
+    "examples": [
+      {
+        "id": "0704.0858",
+        "false_substring_kws": [
+          "attack"
+        ],
+        "abstract_snippet": "This paper presents an experimental study and the lessons learned from the observation of the attackers when logged on a compromised machine. The results are based on a six months period during which a controlled experiment has been run with a high i"
+      },
+      {
+        "id": "0704.2259",
+        "false_substring_kws": [
+          "exploit"
+        ],
+        "abstract_snippet": "In this work, the critical role of noisy feedback in enhancing the secrecy capacity of the wiretap channel is established. Unlike previous works, where a noiseless public discussion channel is used for feedback, the feed-forward and feedback signals "
+      },
+      {
+        "id": "0704.2295",
+        "false_substring_kws": [
+          "attack"
+        ],
+        "abstract_snippet": "A secure human identification protocol aims at authenticating human users to a remote server when even the users' inputs are not hidden from an adversary. Recently, the authors proposed a human identification protocol in the RSA Conference 2007, whic"
+      },
+      {
+        "id": "0705.0965",
+        "false_substring_kws": [
+          "attack"
+        ],
+        "abstract_snippet": "The security of lattice-based cryptosystems such as NTRU, GGH and Ajtai-Dwork essentially relies upon the intractability of computing a shortest non-zero lattice vector and a closest lattice vector to a given target vector in high dimensions. The bes"
+      },
+      {
+        "id": "0705.2313",
+        "false_substring_kws": [
+          "attack"
+        ],
+        "abstract_snippet": "MIX has recently been proposed as a new sensor scheme with better energy management for data-gathering in Wireless Sensor Networks. However, it is not known how it performs when some of the sensors carry out sinkhole attacks. In this paper, we propos"
+      },
+      {
+        "id": "0705.3683",
+        "false_substring_kws": [
+          "attack"
+        ],
+        "abstract_snippet": "Wireless sensor networks place sensors into an area to collect data and send them back to a base station. Data fusion, which fuses the collected data before they are sent to the base station, is usually implemented over the network. Since the sensor "
+      },
+      {
+        "id": "0706.0427",
+        "false_substring_kws": [
+          "exploit"
+        ],
+        "abstract_snippet": "The embedder and the detector (or decoder) are the two most important components of the digital watermarking systems. Thus in this work, we discuss how to design a better embedder and detector (or decoder). I first give a summary of the prospective a"
+      },
+      {
+        "id": "0706.0430",
+        "false_substring_kws": [
+          "attack"
+        ],
+        "abstract_snippet": "As decentralized computing scenarios get ever more popular, unstructured topologies are natural candidates to consider running mix networks upon. We consider mix network topologies where mixes are placed on the nodes of an unstructured network, such "
+      }
+    ]
+  }
+}

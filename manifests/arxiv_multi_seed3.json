@@ -4,16 +4,16 @@
   "is_multi_concept": true,
   "query_source_in_index": false,
   "config_path": "configs/arxiv_keywords.yaml",
-  "config_sha256": "9d9cdc24f4ac4420c44450230b655cb25ce3ec4cea902d9f1002fefc8f430038",
+  "config_sha256": "c92bd7b472a697d9515ca89b6f50bd19721489be15242f2be4cede0d585ee7e1",
   "file_sha256": {
-    "calibration_control.jsonl": "6281dcb08e9a522e49a31e3405c06171ad15ac27faa7eaa7b62d512a350cf058",
-    "calibration_labeled.jsonl": "48e5fa8d873985650fafce4747e285d21732a8b8bd4d198b33a93cb7fb45c302",
-    "confirm_queries.jsonl": "ba4e0e39144cad0ab1106feaab9d7a349e6904c6ad91832d0a3e975fc7dc1723",
-    "index_corpus.jsonl": "1a4bb8552598181c315984dcab28b292248db9bdd66b2f66204f3ee455b1ec99",
-    "target_profile.jsonl": "d2a2918f41aaa6ac99c4a666f1e5ebe8db5df6d1a0dfb567656fa263c909ac40",
-    "test_queries.jsonl": "a3cb343535d15b6264333602701fb307ffaa591953c3eaefe064894445651324",
-    "train_acr.jsonl": "8b2ecdddf02a22d91d8ed77f7e604c6a48a3c1564a2767768f0ee0cbe707cd9c",
-    "val_queries.jsonl": "7bffc1714d41bea097dc4f94b900747a7576b0d8193165da9e863832670ee231"
+    "calibration_control.jsonl": "14c95d967fbd14dfbbf4e346853085e8a4ac7110ba339d431809715d1ba3fa1f",
+    "calibration_labeled.jsonl": "a2427b9f23ec84e619208020d25c9c7bbddc4cabec1d1f2f2b9188aef3dbee8c",
+    "confirm_queries.jsonl": "1a3c3df83eadc6b8e08933e1d6e15e76146b9672d665366358a1d9fdcec7c5bd",
+    "index_corpus.jsonl": "42511b26841510f1b0755d00eec22fd57019a0787cf740551bc999e3a0de90ce",
+    "target_profile.jsonl": "3c6787d8f181582a7dc43395b0e80d96b931dd596fab96435d81bc3ce0147d07",
+    "test_queries.jsonl": "2a16d8ee935f67d1643308c1450676cf7ea07e811d5177f41e2de4fc3a45d030",
+    "train_acr.jsonl": "6270f45ee60079915fd15a3e6234711fa452a87cc9eb441c276a179866df62e4",
+    "val_queries.jsonl": "b1e08fb0069330dc9368461c2ec75c846345dcd6571dc08042fe8a4406aa7547"
   },
   "distribution": {
     "train_acr.jsonl": {
@@ -42,19 +42,19 @@
       "control": 300
     },
     "val_queries.jsonl": {
-      "total": 1100,
+      "total": 2000,
       "target": 800,
-      "control": 300
+      "control": 1200
     },
     "confirm_queries.jsonl": {
-      "total": 1100,
+      "total": 2000,
       "target": 800,
-      "control": 300
+      "control": 1200
     },
     "test_queries.jsonl": {
-      "total": 2200,
+      "total": 2800,
       "target": 1600,
-      "control": 600
+      "control": 1200
     }
   }
 }

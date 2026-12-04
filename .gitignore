@@ -11,11 +11,13 @@ __pycache__/
 *.so
 .pytest_cache/
 
-# Raw Datasets (Raw data exceeds GitHub's 100MB limit: ArXiv is 3.8GB, Amazon is 180MB)
-# All required splits are pre-generated and versioned in processed_splits/
+# Raw Datasets, Embedding Caches, Checkpoints & Results (Plan/00_Setup_chung.md §4.1)
+# Transfer between accounts via Kaggle Datasets (processed_splits/ and manifests/ ARE committed)
 data/
-
-# Temporary / experiment outputs
+cache_embeddings/
+cache_embeddings_transforms/
+cache_embeddings_ext/
+checkpoints/
 results/
 
 # Operating System & Editor Files

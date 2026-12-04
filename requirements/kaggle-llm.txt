@@ -1,0 +1,9 @@
+# requirements/kaggle-llm.txt — Kaggle GPU T4x2 cho NB0, NB5a, NB6b/c/d
+# Ghim đúng phiên bản vllm chạy được cả 4 LLM trên T4 sau khi hoàn thành NB0.
+vllm
+transformers>=4.57
+huggingface_hub
+accelerate
+pyyaml
+tqdm
+

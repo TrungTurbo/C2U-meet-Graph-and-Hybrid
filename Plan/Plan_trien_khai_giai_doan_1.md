@@ -126,7 +126,12 @@
   * Control: 1.200 truy vấn mỗi split.
   * Index: 25 tài liệu target mỗi khái niệm + 300 control.
   * Tổng cộng cần khoảng 845 dòng mỗi khái niệm và 4.800 dòng control.
-* ⚠ **Hiện trạng code:** `split_units.py` đang dùng 300 / 300 / 600 truy vấn control cho selection / confirmation / test, khác con số 1.200 ở trên. Chưa sửa bên nào; hai người cần chọn (SPEC §17, Q-01).
+    * *Ghi chú v3.4:* 845 là ngân sách theo bài báo (20 + 25 + 200 + 200 + 400). Code thực tế cần nhiều hơn:
+      * **870 dòng mỗi khái niệm**, vì lấy thêm 25 dòng `calibration_labeled` cho mỗi khái niệm;
+      * **6.200 dòng control**: 300 calibration + 300 index + 3 × 1.200 truy vấn + 2.000 dòng `train_acr`.
+      
+      Xem SPEC §5.3.
+* ✅ **Đã chốt (04/12/2026):** sửa `split_units.py` để dùng đúng 1.200 truy vấn control mỗi stage như trên. Bản cũ của code dùng 300 / 300 / 600. Chi tiết: thay đổi C-02 ở SPEC §5.6.
 * Nếu không đủ dung lượng thì **báo thiếu (capacity-deficient)**, tuyệt đối không bù từ rổ khác (A.1: *"blocked capacity rows are not zero-filled or replenished"*).
 
 #### 1.2.4. Tiêu chí nghiệm thu (bắt buộc, `assert` cuối script)
@@ -190,7 +195,19 @@
 
 ## 4. Thực thi trên Kaggle
 
-**Bước 1 — đưa dữ liệu lên** (từ máy local, không cần notebook). Split đã được tạo sẵn trên máy bằng `src/split_units.py`.
+**Bước 0 — sửa và chạy lại split trên máy local** (chốt 04/12/2026):
+1. **Đo trước** ảnh hưởng của C-03 trên TOFU, Amazon, ArXiv: số dòng khớp theo chuỗi con so với khớp nguyên từ, kèm vài ví dụ khớp nhầm. Lưu `manifests/keyword_check.json` để đưa vào phụ lục bài báo.
+2. Sửa `src/split_units.py` đúng ba thay đổi ở SPEC §5.6:
+   * C-01: thêm ô `control_label`;
+   * C-02: K=4 dùng 1.200 truy vấn control;
+   * C-03: khớp từ khóa theo nguyên từ, kiểm tra dung lượng K=4 là 870.
+3. Chạy lại `python -m src.split_units --dataset all`.
+4. Kiểm tra:
+   * `row_id` của **MNLI** không đổi so với bản cũ;
+   * TOFU, Amazon, ArXiv thay đổi là bình thường, nhưng số dòng mỗi rổ phải đúng.
+5. Commit code, `processed_splits/`, `manifests/` (gồm `keyword_check.json`).
+
+**Bước 1 — đưa dữ liệu lên** (từ máy local, không cần notebook), dùng split vừa tạo ở Bước 0.
 
 | Kaggle Dataset (private, chia sẻ cho tài khoản B) | Nội dung |
 | :--- | :--- |
@@ -217,6 +234,7 @@
 ## 5. Dành cho AI (đọc trước khi viết code GĐ1)
 
 * **Đọc:** `99_Dac_ta_cho_AI.md` §0 (quy tắc và ba loại nhãn [PLAN]/[CODE]/[ĐX]), §2, §4–§6, §15.
-* **Không sửa `src/split_units.py`.** Code mới đọc split theo đúng schema ở SPEC §5.4: trường `query`, `document`, `is_target`, `label`.
-* **Module cần viết:** `src/encode_cache.py`, `tests/test_data_integrity.py`.
+* **`src/split_units.py`: chỉ sửa đúng C-01, C-02, C-03** ở SPEC §5.6; seed và thứ tự xáo giữ nguyên. Mọi phép khớp từ khóa dùng hàm `kw_match` (SPEC §2.3).
+* Code mới đọc split theo schema ở SPEC §5.4: trường `query`, `document`, `is_target`, `label`, `control_label`.
+* **Module cần viết:** `src/encode_cache.py` (lưu thêm `G_control_label`, SPEC §6.2), `tests/test_data_integrity.py`.
 * **Đề xuất liên quan, phải được duyệt trước khi dùng:** ĐX-06 (tham số mã hóa), ĐX-07 (mode của `calib_labeled_embs`), ĐX-31 (kiểm tra đồng thuận).
